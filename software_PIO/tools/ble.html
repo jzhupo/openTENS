@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html>
+<head>
+	<meta charset="utf-8">
+	<title>STM32⚡openTENS</title>
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<style>
+		body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; text-align: center; margin: 15px; background: #f8f9fa; }
+		.container { max-width: 680px; margin: 0 auto; }
+		.row-flex { display: flex; gap: 12px; margin-bottom: 12px; }
+		.card { background: white; padding: 12px; border-radius: 8px; box-shadow: 0 1px 4px rgba(0,0,0,0.08); flex: 1; }
+		.card-col { text-align: left; background: white; margin-bottom: 12px; padding: 12px; border-radius: 8px; box-shadow: 0 1px 4px rgba(0,0,0,0.08); }
+		.intensity-val { font-size: 2em; font-weight: bold; color: #007bff; min-width: 3ch; }
+		button, select { min-width: 48px; font-size: 0.95em; padding: 8px 14px; margin: 3px; cursor: pointer; border-radius: 5px; border: 1px solid #ccc; background: #fff; }
+		select { padding: 7px 10px; max-width: 180px; }
+		button:disabled, select:disabled { cursor: not-allowed; opacity: 0.4; }
+		.ch-title { font-size: 1.1em; font-weight: bold; margin-right: 8px; }
+		.action-header { display: flex; align-items: center; margin-bottom: 8px; flex-wrap: wrap; }
+		h3 { margin-top: 0; margin-bottom: 8px; font-size: 1.1em; }
+		.control-group { margin-bottom: 6px; }
+		.intensity-control { display: flex; justify-content: center; align-items: center; }
+		.ble-settings label { display: grid; grid-template-columns: 8em minmax(0, 1fr); align-items: center; gap: 8px; margin: 8px 0; white-space: nowrap; }
+		.ble-settings input { width: 100%; min-width: 0; padding: 8px; box-sizing: border-box; }
+	</style>
+</head>
+<body>
+	<div class="container">
+		<div class="row-flex">
+			<div class="card">
+				<h3>通道A</h3>
+				<div class="control-group intensity-control">
+					<button id="minusBtn_A" onclick="handleControl('A', 'minus')">-</button>
+					<span id="intensityVal_A" class="intensity-val">0</span>
+					<button id="plusBtn_A" onclick="handleControl('A', 'plus')">+</button>
+				</div>
+				<div class="control-group">
+					<button id="startBtn_A" onclick="handleControl('A', 'start')">▶</button>
+					<button id="stopBtn_A" onclick="handleControl('A', 'stop')" disabled>■</button>
+					<button id="randomBtn_A" onclick="handleRandom('A')" aria-pressed="false">⇄</button>
+				</div>
+			</div>
+			<div class="card">
+				<h3>通道B</h3>
+				<div class="control-group intensity-control">
+					<button id="minusBtn_B" onclick="handleControl('B', 'minus')">-</button>
+					<span id="intensityVal_B" class="intensity-val">0</span>
+					<button id="plusBtn_B" onclick="handleControl('B', 'plus')">+</button>
+				</div>
+				<div class="control-group">
+					<button id="startBtn_B">▶</button>
+					<button id="stopBtn_B" disabled>■</button>
+					<button id="randomBtn_B" onclick="handleRandom('B')" aria-pressed="false" disabled>⇄</button>
+					<button id="mirrorBtn_B" onclick="handleMirror('B')" aria-pressed="false">🔗</button>
+				</div>
+			</div>
+		</div>
+
+		<div class="card-col">
+			<div class="action-header">
+				<span class="ch-title">通道A</span>
+				<select id="pulseSel_A">
+					<option value=""></option>
+				</select>
+			</div>
+		</div>
+
+		<div class="card-col">
+			<div class="action-header">
+				<span class="ch-title">蓝牙设置</span>
+				<button id="connectBtn" onclick="connectBLE()">连接</button>
+				<button id="disconnectBtn" onclick="disconnectBLE()" disabled>断开</button>
+				<span id="bleStatus">未连接</span>
+			</div>
+			<div class="ble-settings">
+				<label>服务 UUID<input id="serviceUUID" spellcheck="false"></label>
+				<label>写入特征 UUID<input id="writeUUID" spellcheck="false"></label>
+				<label>通知特征 UUID<input id="notifyUUID" spellcheck="false"></label>
+			</div>
+		</div>
+	</div>
+
+	<script>
+		// MX-01P 默认透传服务 FFF0：写 FFF2 发送指令，订阅 FFF1 接收回复。
+		// 若通过串口 AT 指令修改了模块 UUID，请在蓝牙设置中填写对应值。
+		// F000 下的 F001/F002 控制模块自身 IO1/IO2，不用于串口透传。
+		const BLE_SERVICE_UUID = '0000ffe0-0000-1000-8000-00805f9b34fb';
+		const BLE_WRITE_UUID = '0000ffe1-0000-1000-8000-00805f9b34fb';
+		const BLE_NOTIFY_UUID = '0000ffe1-0000-1000-8000-00805f9b34fb';
+		let bleDevice, bleWrite, bleNotify, blePending;
+		let bleBuffer = '', bleDecoder = new TextDecoder(), bleQueue = Promise.resolve();
+		const bleEncoder = new TextEncoder();
+		let bleSession = 0;
+
+		function bleFetch(url) {
+			const session = bleSession;
+			const task = bleQueue.then(async () => {
+
+				const device = bleDevice;
+				if (session !== bleSession || !device || !device.gatt.connected || !bleWrite) throw new Error('BLE 未连接');
+				const bytes = bleEncoder.encode(url + '\n');
+				let timer;
+				const reply = new Promise((resolve, reject) => {
+					blePending = {resolve, reject};
+					timer = setTimeout(() => {
+						reject(new Error('设备回复超时，请重新连接'));
+						if (session === bleSession) {
+							disconnectBLE();
+						}
+					}, 10000);
+				});
+				reply.catch(() => {});
+				const characteristic = bleWrite;
+				try {
+					try {
+						for (let offset = 0; offset < bytes.length; offset += 20) {
+							if (!device.gatt.connected || characteristic !== bleWrite) throw new Error('BLE 已断开');
+							const chunk = bytes.slice(offset, offset + 20);
+							if (characteristic.properties.write) await characteristic.writeValueWithResponse(chunk);
+							else {
+								await characteristic.writeValueWithoutResponse(chunk);
+								await new Promise(resolve => setTimeout(resolve, 20));
+							}
+						}
+					} catch (err) {
+						if (session === bleSession) {
+							disconnectBLE();
+						}
+						throw err;
+					}
+					const text = await reply;
+					if (text.startsWith('ERROR:')) {
+						throw new Error(text);
+					}
+					const ok = !url.startsWith('/control?') || text === 'OK';
+					return {ok, text: async () => text, json: async () => JSON.parse(text)};
+				} finally { clearTimeout(timer); blePending = null; }
+			});
+			bleQueue = task.catch(() => {});
+			return task;
+		}
+
+		function receiveBLE(event) {
+			bleBuffer += bleDecoder.decode(event.target.value, {stream: true});
+			if (bleBuffer.length > 65536) {
+				if (blePending) blePending.reject(new Error('接收数据过长'));
+				disconnectBLE();
+				return;
+			}
+			let end;
+			while ((end = bleBuffer.indexOf('\n')) >= 0) {
+				const line = bleBuffer.slice(0, end).trim();
+				bleBuffer = bleBuffer.slice(end + 1);
+				if (line && blePending) { const pending = blePending; blePending = null; pending.resolve(line); }
+			}
+		}
+
+		async function connectBLE() {
+			document.getElementById('connectBtn').disabled = true;
+			try {
+				const serviceUUID = BluetoothUUID.getService(document.getElementById('serviceUUID').value.trim());
+				const writeUUID = BluetoothUUID.getCharacteristic(document.getElementById('writeUUID').value.trim());
+				const notifyUUID = BluetoothUUID.getCharacteristic(document.getElementById('notifyUUID').value.trim());
+				bleDevice = await navigator.bluetooth.requestDevice({acceptAllDevices: true, optionalServices: [serviceUUID]});
+				bleDevice.addEventListener('gattserverdisconnected', disconnectBLE);
+				const server = await bleDevice.gatt.connect();
+				const service = await server.getPrimaryService(serviceUUID);
+				bleWrite = await service.getCharacteristic(writeUUID);
+				bleNotify = await service.getCharacteristic(notifyUUID);
+				bleDecoder = new TextDecoder();
+				bleNotify.addEventListener('characteristicvaluechanged', receiveBLE);
+				await bleNotify.startNotifications();
+				document.getElementById('bleStatus').textContent = '已连接：' + (bleDevice.name || 'BLE');
+				document.getElementById('disconnectBtn').disabled = false;
+				document.getElementById('serviceUUID').disabled = true;
+				document.getElementById('writeUUID').disabled = true;
+				document.getElementById('notifyUUID').disabled = true;
+				await loadPulseList();
+				await refreshStatus();
+			} catch (err) {
+				disconnectBLE();
+				alert('连接 BLE 失败: ' + err.message);
+			}
+		}
+
+		function disconnectBLE() {
+			++bleSession;
+			if (bleNotify) bleNotify.removeEventListener('characteristicvaluechanged', receiveBLE);
+			if (bleDevice) {
+				bleDevice.removeEventListener('gattserverdisconnected', disconnectBLE);
+				if (bleDevice.gatt.connected) bleDevice.gatt.disconnect();
+			}
+			bleWrite = bleNotify = null;
+			bleBuffer = '';
+			statusRefreshPending = false;
+			statusWaveformsPending = false;
+			if (blePending) blePending.reject(new Error('BLE 已断开'));
+			document.getElementById('bleStatus').textContent = '未连接';
+			document.getElementById('connectBtn').disabled = !navigator.bluetooth || !window.isSecureContext;
+			document.getElementById('disconnectBtn').disabled = true;
+			document.getElementById('serviceUUID').disabled = false;
+			document.getElementById('writeUUID').disabled = false;
+			document.getElementById('notifyUUID').disabled = false;
+			renderControl('A', false, false, false);
+			renderControl('B', false, false, false);
+		}
+	</script>
+
+	<script>
+		let statusBusy = false;
+		let statusRefreshPending = false;
+		let statusWaveformsPending = false;
+		let mirrorBusy = false;
+		function renderControl(chKey, running, random, mirror) {
+			const connected = !!bleWrite && !!bleDevice && bleDevice.gatt.connected;
+			const isB = chKey === 'B';
+			const randomBtn = document.getElementById(`randomBtn_${chKey}`);
+			randomBtn.setAttribute('aria-pressed', random ? 'true' : 'false');
+			randomBtn.style.backgroundColor = random ? '#d32f2f' : '#fff';
+			randomBtn.style.fontWeight = random ? 'bold' : 'normal';
+			randomBtn.style.boxShadow = random ? 'inset 0 3px 8px rgba(0,0,0,.25)' : 'none';
+			randomBtn.style.transform = random ? 'translateY(1px)' : 'none';
+			const intensity = Number(document.getElementById(`intensityVal_${chKey}`).textContent);
+			document.getElementById(`intensityVal_${chKey}`).style.color = running ? '#d32f2f' : '#007bff';
+			document.getElementById(`minusBtn_${chKey}`).disabled = !connected || intensity <= 0;
+			document.getElementById(`plusBtn_${chKey}`).disabled = !connected || intensity >= 100;
+			document.getElementById(`startBtn_${chKey}`).disabled = !connected || isB || running;
+			randomBtn.disabled = !connected || isB || mirror || running;
+			document.getElementById(`stopBtn_${chKey}`).disabled = !connected || isB || !running;
+			if (!isB) document.getElementById('pulseSel_A').disabled = !connected || random || running;
+			if (isB) {
+				const mirrorBtn = document.getElementById(`mirrorBtn_${chKey}`);
+				mirrorBtn.disabled = !connected || mirrorBusy || statusBusy;
+				mirrorBtn.setAttribute('aria-pressed', mirror ? 'true' : 'false');
+				mirrorBtn.style.backgroundColor = mirror ? '#d32f2f' : '#fff';
+				mirrorBtn.style.fontWeight = mirror ? 'bold' : 'normal';
+				mirrorBtn.style.boxShadow = mirror ? 'inset 0 3px 8px rgba(0,0,0,.25)' : 'none';
+				mirrorBtn.style.transform = mirror ? 'translateY(1px)' : 'none';
+			}
+		}
+		async function refreshStatus(updateWaveforms = true) {
+			if (statusBusy) {
+				statusRefreshPending = true;
+				statusWaveformsPending ||= updateWaveforms;
+				return;
+			}
+			if (!bleWrite || !bleDevice || !bleDevice.gatt.connected) {
+				renderControl('A', false, false, false);
+				renderControl('B', false, false, false);
+				return;
+			}
+			statusBusy = true;
+			document.getElementById('mirrorBtn_B').disabled = true;
+			try {
+				const data = await (await bleFetch('/status')).json();
+				document.getElementById('intensityVal_A').textContent = data.channel_A.intensity;
+				renderControl('A', data.channel_A.running, data.channel_A.random === true, false);
+				if (updateWaveforms || (data.channel_A.running && data.channel_A.random)) document.getElementById('pulseSel_A').value = String(data.channel_A.waveform);
+				document.getElementById('intensityVal_B').textContent = data.channel_B.intensity;
+				renderControl('B', data.channel_B.running, data.channel_B.random === true, data.channel_A.mirror === true);
+			} catch (err) { alert('获取设备状态失败: ' + err.message); }
+			finally {
+				statusBusy = false;
+				if (statusRefreshPending) {
+					const pendingWaveforms = statusWaveformsPending;
+					statusRefreshPending = false;
+					statusWaveformsPending = false;
+					await refreshStatus(pendingWaveforms);
+				}
+				document.getElementById('mirrorBtn_B').disabled = !bleWrite || !bleDevice?.gatt.connected || mirrorBusy || statusBusy;
+			}
+		}
+		async function handleControl(chKey, action) {
+			let url = `/control?channel=${chKey}&action=${action}`;
+			const random = document.getElementById(`randomBtn_${chKey}`).getAttribute('aria-pressed') === 'true';
+			if (action === 'start' && !random) {
+				const index = document.getElementById('pulseSel_A').value;
+				if (!index) {
+					alert(`通道${chKey}: 请选择内置波形!`);
+					return;
+				}
+				url += `&index=${index}`;
+			}
+			try {
+				const response = await bleFetch(url);
+				if (!response.ok) throw new Error(await response.text());
+				await refreshStatus(false);
+			} catch (err) { alert(`通道${chKey}: ${action} 控制失败! ` + err.message); }
+		}
+		async function handleRandom(chKey) {
+			const randomBtn = document.getElementById(`randomBtn_${chKey}`);
+			const random = randomBtn ? randomBtn.getAttribute('aria-pressed') === 'true' : false;
+			try {
+				const url = `/control?channel=${chKey}&action=random&enable=${random ? '0' : '1'}`;
+				const response = await bleFetch(url);
+				if (!response.ok) throw new Error(await response.text());
+				await refreshStatus(true);
+			} catch (err) { alert(`通道${chKey}: 随机播放切换失败! ` + err.message); }
+		}
+
+		async function handleMirror(chKey) {
+			if (mirrorBusy || statusBusy) return;
+			const mirrorBtn = document.getElementById(`mirrorBtn_${chKey}`);
+			const mirror = mirrorBtn ? mirrorBtn.getAttribute('aria-pressed') === 'true' : false;
+			mirrorBusy = true;
+			mirrorBtn.disabled = true;
+			try {
+				const url = `/control?channel=${chKey}&action=mirror&enable=${mirror ? '0' : '1'}`;
+				const response = await bleFetch(url);
+				if (!response.ok) throw new Error(await response.text());
+				await refreshStatus();
+			} catch (err) { alert(`通道${chKey}: 同步模式切换失败! ` + err.message); }
+			finally {
+				mirrorBusy = false;
+				mirrorBtn.disabled = !bleWrite || !bleDevice?.gatt.connected || statusBusy;
+			}
+		}
+		async function loadPulseList() {
+			const files = await (await bleFetch('/list')).json();
+			const select = document.getElementById('pulseSel_A');
+			select.options.length = 0;
+			files.forEach((file, index) => {
+				const option = document.createElement('option');
+				option.value = String(index);
+				option.textContent = `${file.name}.pulse (${file.size})`;
+				select.appendChild(option);
+			});
+		}
+		window.onload = function() {
+			document.getElementById('serviceUUID').value = BLE_SERVICE_UUID;
+			document.getElementById('writeUUID').value = BLE_WRITE_UUID;
+			document.getElementById('notifyUUID').value = BLE_NOTIFY_UUID;
+			disconnectBLE();
+			if (!window.isSecureContext) document.getElementById('bleStatus').textContent = '请通过 HTTPS 或 localhost 打开';
+			else if (!navigator.bluetooth) document.getElementById('bleStatus').textContent = '请使用支持 Web Bluetooth 的 Chrome 或 Edge';
+		};
+	</script>
+</body>
+</html>

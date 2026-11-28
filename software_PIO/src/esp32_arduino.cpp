@@ -1,5 +1,7 @@
 #if defined(OPENTENS_USE_ESP32_ARDUINO)
 
+#include <utility>
+
 #include <WiFi.h>
 #include <LittleFS.h>
 #include <AsyncTCP.h>
@@ -7,14 +9,60 @@
 
 #include "channel.hpp"
 
+typedef struct {
+	std::string name;
+	size_t size;
+} pulseFile_t;
+
+static std::vector<pulseFile_t> pulse_files;
 
 // Web接口
 static AsyncWebServer server(80);
 
+const Waveform_t *randomizeWaveform(void) {
+	if (pulse_files.empty()) {
+		return nullptr;
+	}
+	const pulseFile_t &file = pulse_files[random(static_cast<long>(pulse_files.size()))];
+	File input = LittleFS.open(("/" + file.name).c_str(), "r");
+	if (!input) {
+		return nullptr;
+	}
+	if (input.size() > WAVEFORM_MAX_STRING_LENGTH) {
+		input.close();
+		return nullptr;
+	}
+	std::string content;
+	uint8_t chunk[512];
+	while (input.available()) {
+		const int read_bytes = input.read(chunk, sizeof(chunk));
+		if (read_bytes <= 0 || static_cast<size_t>(read_bytes) > WAVEFORM_MAX_STRING_LENGTH - content.size()) {
+			input.close();
+			return nullptr;
+		}
+		content.append(reinterpret_cast<const char *>(chunk), static_cast<size_t>(read_bytes));
+	}
+	input.close();
+	return parseWaveform(&waveform_X, content.c_str()) ? &waveform_X : nullptr;
+}
 
-void setupESP32() {
+void setupESP32(void) {
 	// LittleFS
 	LittleFS.begin(true);
+	std::vector<pulseFile_t> files;
+	File root = LittleFS.open("/");
+	if (root && root.isDirectory()) {
+		for (File file = root.openNextFile(); file; file = root.openNextFile()) {
+			String name = file.name();
+			if (name.startsWith("/")) {
+				name = name.substring(1);
+			}
+			if (!file.isDirectory() && name.endsWith(".pulse")) {
+				files.push_back({name.c_str(), file.size()});
+			}
+		}
+	}
+	pulse_files = std::move(files);
 
 	// STA模式WiFi
 	String sta_ssid;
@@ -82,21 +130,25 @@ void setupESP32() {
 
 	server.on("/status", HTTP_GET, [](AsyncWebServerRequest *request){
 		String json;
-		json.reserve(1024 + channelA.raw_waveform.length() + channelB.raw_waveform.length());
-		json = "{\"channelA\":{\"running\":";
-		json += channelA.running ? "true" : "false";
+		json.reserve(1024 + channel_A.raw_waveform.length() + channel_B.raw_waveform.length());
+		json = "{\"channel_A\":{\"running\":";
+		json += channel_A.running ? "true" : "false";
+		json += ",\"random\":";
+		json += channel_A.random ? "true" : "false";
 		json += ",\"intensity\":";
-		json += channelA.global_intensity;
+		json += channel_A.global_intensity;
 		json += ",\"waveform\":\"";
-		json += channelA.raw_waveform;
+		json += channel_A.raw_waveform;
 		json += "\",\"mirror\":";
-		json += (channelA.mirror != nullptr) ? "true" : "false";
-		json += "},\"channelB\":{\"running\":";
-		json += channelB.running ? "true" : "false";
+		json += (channel_A.mirror != nullptr) ? "true" : "false";
+		json += "},\"channel_B\":{\"running\":";
+		json += channel_B.running ? "true" : "false";
+		json += ",\"random\":";
+		json += channel_B.random ? "true" : "false";
 		json += ",\"intensity\":";
-		json += channelB.global_intensity;
+		json += channel_B.global_intensity;
 		json += ",\"waveform\":\"";
-		json += channelB.raw_waveform;
+		json += channel_B.raw_waveform;
 		json += "\"}}";
 		request->send(200, "application/json", json);
 	});
@@ -126,44 +178,49 @@ void setupESP32() {
 					request->send(413, "text/plain", "Oversized waveform body");
 					return;
 				}
-				if (request->_tempObject == nullptr) {
+				if (!channel->random && request->_tempObject == nullptr) {
 					request->send(400, "text/plain", "Missing waveform body");
 					return;
 				}
-				const char *waveform_string = static_cast<char *>(request->_tempObject);
-				if (!handleStart(channel, waveform_string)) {
+				xSemaphoreTake(waveform_mutex, portMAX_DELAY);
+				const char *waveform_string = channel->random ? nullptr : static_cast<char *>(request->_tempObject);
+				const bool success = handleStart(channel, waveform_string);
+				xSemaphoreGive(waveform_mutex);
+				if (!success) {
 					request->send(400, "text/plain", "Failed to start channel");
 					return;
 				}
-				// 任一通道启动时点亮LED
-				updatePinOutput(LED_PIN, false);
+			} else if (action == "random" || action == "mirror") {
+				const AsyncWebParameter* param_enable = request->getParam("enable");
+				if (param_enable == nullptr) {
+					request->send(400, "text/plain", "Missing enable parameter");
+					return;
+				}
+				bool enable;
+				if (param_enable->value() == "1") {
+					enable = true;
+				} else if (param_enable->value() == "0") {
+					enable = false;
+				} else {
+					request->send(400, "text/plain", "Invalid enable parameter");
+					return;
+				}
+				xSemaphoreTake(waveform_mutex, portMAX_DELAY);
+				const bool success = action == "random" ? handleRandomPlay(channel, enable) : handleMirror(enable);
+				xSemaphoreGive(waveform_mutex);
+				if (!success) {
+					request->send(400, "text/plain", action == "random" ? "Failed to control random playback" : "Failed to mirror channel");
+					return;
+				}
 			} else if (action == "stop") {
 				// 波形停止
 				handleStop(channel);
-				// 所有通道关闭时熄灭LED
-				if (!channelA.running && !channelB.running)
-				{
-					updatePinOutput(LED_PIN, true);
-				}
 			} else if (action == "plus") {
 				// 强度增加
 				handleIntensity(channel, true);
 			} else if (action == "minus") {
 				// 强度减少
 				handleIntensity(channel, false);
-			} else if (action == "mirror") {
-				const AsyncWebParameter* param_enable = request->getParam("enable");
-				if (param_enable == nullptr) {
-					request->send(400, "text/plain", "Missing enable parameter");
-					return;
-				}
-				const bool enable = (param_enable->value() == "1");
-				handleMirror(enable);
-				// 所有通道关闭时熄灭LED
-				if (!channelA.running && !channelB.running)
-				{
-					updatePinOutput(LED_PIN, true);
-				}
 			} else {
 				request->send(400, "text/plain", "Invalid action parameter");
 				return;
@@ -191,25 +248,14 @@ void setupESP32() {
 
 	server.on("/list", HTTP_GET, [](AsyncWebServerRequest *request){
 		String json = "[";
-		File root = LittleFS.open("/");
-		if (root && root.isDirectory()) {
-			File file = root.openNextFile();
-			bool first = true;
-			while (file) {
-				String name = file.name();
-				if (name.startsWith("/")) {
-					name = name.substring(1);
-				}
-				if (name.endsWith(".pulse")) {
-					if (!first) {
-						json += ",";
-					}
-					json += "{\"name\":\"" + name + "\",\"size\":" + String(file.size()) + "}";
-					first = false;
-				}
-				file = root.openNextFile();
+		bool first = true;
+		for (size_t i = 0; i < pulse_files.size(); ++i) {
+			const pulseFile_t &file = pulse_files[i];
+			if (!first) {
+				json += ",";
 			}
-			root.close();
+			json += "{\"name\":\"" + String(file.name.c_str()) + "\",\"size\":" + String(file.size) + "}";
+			first = false;
 		}
 		json += "]";
 		request->send(200, "application/json", json);
@@ -240,7 +286,22 @@ void setupESP32() {
 	server.begin();
 }
 
-void loopESP32() {
+void setup(void) {
+	waveform_mutex = xSemaphoreCreateMutex();
+	configASSERT(waveform_mutex != nullptr);
+	setupGPIO(nullptr);
+	setupGPIO(&channel_A);
+	setupGPIO(&channel_B);
+	setupTimer(&channel_A, &onTimerChA);
+	setupTimer(&channel_B, &onTimerChB);
+	setupESP32();
+}
+
+void loop(void) {
+	randomPlayLoop(&channel_A);
+	randomPlayLoop(&channel_B);
+	updatePinOutput(LED_PIN, !channel_A.running && !channel_B.running);
+	delay(portTICK_PERIOD_MS);
 }
 
 #endif//OPENTENS_USE_ESP32_ARDUINO

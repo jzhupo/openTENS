@@ -48,6 +48,38 @@
  * @param raw_str Original raw protocol string
  * @param var_name Target C variable name
  */
+static void printFilename(const char *name) {
+	size_t length = strlen(name);
+	if ((length >= 6) && (strcmp(name + length - 6, ".pulse") == 0)) {
+		length -= 6;
+	}
+	putchar('"');
+	for (size_t i = 0; i < length; ++i) {
+		unsigned char c = (unsigned char)name[i];
+		if (c == '"' || c == '\\') {
+			putchar('\\');
+			putchar(c);
+		} else if (c < 0x20 || c == 0x7F) {
+			printf("\\%03o", c);
+		} else {
+			putchar(c);
+		}
+	}
+	putchar('"');
+}
+
+static void printMetadata(char names[][512], const uint16_t *sizes, int count) {
+	printf("\nconst char *const WAVEFORM_NAMES[] = {\n");
+	for (int i = 0; i < count; ++i) {
+		putchar('\t');
+		printFilename(names[i]);
+		printf(",\n");
+	}
+	printf("};\n\nconst uint16_t WAVEFORM_SIZES[] = {\n");
+	for (int i = 0; i < count; ++i) printf("\t%uU,\n", (unsigned)sizes[i]);
+	printf("};\n");
+}
+
 static void printStruct(const Waveform_t *target, const char *raw_str, const char *var_name) {
 	uint8_t i;
 	uint16_t j;
@@ -118,8 +150,12 @@ static const char *getBaseFilename(const char *path) {
 	const char *p1 = strrchr(path, '/');
 	const char *p2 = strrchr(path, '\\');
 	const char *base = path;
-	if (p1 && p1 + 1 > base) base = p1 + 1;
-	if (p2 && p2 + 1 > base) base = p2 + 1;
+	if (p1 && (p1 + 1 > base)) {
+		base = p1 + 1;
+	}
+	if (p2 && (p2 + 1 > base)) {
+		base = p2 + 1;
+	}
 	return base;
 }
 
@@ -139,7 +175,7 @@ static void ansiToUtf8(const char *ansi_str, char *utf8_buf, int buf_size) {
  * @param display_name UTF-8 encoded filename for comment output
  * @return 0 on success, non-zero error code on failure
  */
-static int processFile(const char *file_path, const char *display_name, const char *var_name) {
+static int processFile(const char *file_path, const char *display_name, const char *var_name, uint16_t *file_size) {
 	FILE *fp = fopen(file_path, "rb");
 	if (!fp) {
 		fprintf(stderr, "Error: Unable to open file '%s'\n", file_path);
@@ -155,6 +191,11 @@ static int processFile(const char *file_path, const char *display_name, const ch
 		fprintf(stderr, "Error: File '%s' is empty\n", file_path);
 		return 1;
 	}
+	if (fsize > UINT16_MAX) {
+		fclose(fp);
+		fprintf(stderr, "Error: File '%s' exceeds the uint16_t size limit.\n", file_path);
+		return 1;
+	}
 
 	char *content = (char *)malloc((size_t)fsize + 1);
 	if (!content) {
@@ -166,16 +207,6 @@ static int processFile(const char *file_path, const char *display_name, const ch
 	content[read_len] = '\0';
 	fclose(fp);
 
-	// Trim trailing whitespace and newlines
-	while (read_len > 0) {
-		char c = content[read_len - 1];
-		if (c == '\r' || c == '\n' || c == ' ' || c == '\t') {
-			content[--read_len] = '\0';
-		} else {
-			break;
-		}
-	}
-
 	Waveform_t target;
 	if (!parseWaveform(&target, content)) {
 		fprintf(stderr, "Error: Waveform parsing failed! Please verify protocol content in '%s'.\n", file_path);
@@ -184,10 +215,10 @@ static int processFile(const char *file_path, const char *display_name, const ch
 	}
 
 	// Output UTF-8 filename metadata comment before structural print
-	const char *base_name = getBaseFilename(file_path);
 	printf("// %s (%ld bytes)\n", display_name, fsize);
 
 	printStruct(&target, content, var_name);
+	*file_size = (uint16_t)fsize;
 
 	free(content);
 	return 0;
@@ -233,6 +264,8 @@ int main(int argc, char *argv[]) {
 
 		#define MAX_PRESETS 256
 		char var_names_list[MAX_PRESETS][256];
+		char pulse_names[MAX_PRESETS][512];
+		uint16_t pulse_sizes[MAX_PRESETS];
 
 		size_t dir_len = strlen(input_path);
 		bool has_slash = (dir_len > 0 && (input_path[dir_len - 1] == '/' || input_path[dir_len - 1] == '\\'));
@@ -271,12 +304,13 @@ int main(int argc, char *argv[]) {
 				snprintf(indexed_var_name, sizeof(indexed_var_name), "%s%02d", var_name, file_idx);
 				strncpy(var_names_list[file_idx], indexed_var_name, sizeof(var_names_list[file_idx]));
 
-				int ret = processFile(full_path, utf8_filename, indexed_var_name);
+				int ret = processFile(full_path, utf8_filename, indexed_var_name, &pulse_sizes[file_idx]);
 				if (ret != 0) {
 					FindClose(hFind);
 					return ret;
 				}
 
+				strcpy(pulse_names[file_idx], utf8_filename);
 				file_idx++;
 			} while (FindNextFileW(hFind, &find_data) != 0);
 
@@ -314,12 +348,13 @@ int main(int argc, char *argv[]) {
 			snprintf(indexed_var_name, sizeof(indexed_var_name), "%s%02d", var_name, file_idx);
 			strncpy(var_names_list[file_idx], indexed_var_name, sizeof(var_names_list[file_idx]));
 
-			int ret = processFile(full_path, entry->d_name, indexed_var_name);
+			int ret = processFile(full_path, entry->d_name, indexed_var_name, &pulse_sizes[file_idx]);
 			if (ret != 0) {
 				closedir(dir);
 				return ret;
 			}
 
+			strcpy(pulse_names[file_idx], entry->d_name);
 			file_idx++;
 		}
 		closedir(dir);
@@ -331,22 +366,31 @@ int main(int argc, char *argv[]) {
 		}
 
 		// Output summary pointer list array at the end
-		printf("const Waveform_t* const WAVEFORM_LIST[] = {\n");
+		printf("const Waveform_t* const WAVEFORM_LISTS[] = {\n");
 		for (i = 0; i < file_idx; i++) {
 			printf("\t&waveform_%s,\n", var_names_list[i]);
 		}
 		printf("};\n");
+		printMetadata(pulse_names, pulse_sizes, file_idx);
 
 		return 0;
 	}
 
 	// Mode 2: Single file processing
 	const char *base_name = getBaseFilename(input_path);
+	char pulse_names[1][512];
+	uint16_t pulse_sizes[1];
 #if defined(_WIN32) || defined(__WIN32__) || defined(WIN32)
 	char utf8_base_name[512];
 	ansiToUtf8(base_name, utf8_base_name, sizeof(utf8_base_name));
-	return processFile(input_path, utf8_base_name, var_name);
+	strcpy(pulse_names[0], utf8_base_name);
 #else
-	return processFile(input_path, base_name, var_name);
+	snprintf(pulse_names[0], sizeof(pulse_names[0]), "%s", base_name);
 #endif
+	int result = processFile(input_path, pulse_names[0], var_name, &pulse_sizes[0]);
+	if (result == 0) {
+		printf("const Waveform_t* const WAVEFORM_LISTS[] = {\n\t&waveform_%s,\n};\n", var_name);
+		printMetadata(pulse_names, pulse_sizes, 1);
+	}
+	return result;
 }

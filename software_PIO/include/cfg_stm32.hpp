@@ -1,46 +1,37 @@
 #pragma once
 
-// 通道A
-
-// boost PWM, PB0 (TIM3_CH3)
+// 通道A boost PWM, PB1 (TIM3_CH4)
 #if defined(OPENTENS_USE_STM32_ARDUINO)
-constexpr uint8_t     BOOST_A_PIN = PB0;
+constexpr uint8_t      BOOST_A_PIN = PB1;
 #else
-constexpr stm32_pin_t BOOST_A_PIN = {
+constexpr gpio_stm32_t BOOST_A_PIN = {
 	.port = GPIOB,
-#if defined(OPENTENS_USE_STM32_CUBE_LL)
-	.mask = LL_GPIO_PIN_0,
-#elif defined(OPENTENS_USE_STM32_LIBOPENCM3)
-	.mask = GPIO0,
-#elif defined(OPENTENS_USE_STM32_CMSIS)
-	.mask = 1UL << 0,
-#endif
-};
-#endif
-
-// H桥正向 PB1
-constexpr stm32_pin_t IN1_A_PIN = {
-	.port = GPIOB,
-#if defined(OPENTENS_USE_STM32_CUBE_LL)
+  #if defined(OPENTENS_USE_STM32_CUBE_LL)
 	.mask = LL_GPIO_PIN_1,
-#elif defined(OPENTENS_USE_STM32_LIBOPENCM3)
+  #elif defined(OPENTENS_USE_STM32_LIBOPENCM3)
 	.mask = GPIO1,
-#elif defined(OPENTENS_USE_STM32_CMSIS)
+  #elif defined(OPENTENS_USE_STM32_CMSIS) || defined(OPENTENS_USE_STM32_CHIBIOS)
 	.mask = 1UL << 1,
-#endif
-#if defined(OPENTENS_USE_STM32_ARDUINO)
-	.pin = PB1,
-#endif
+  #endif
 };
 
-// H桥反向 PB10
-constexpr stm32_pin_t IN2_A_PIN = {
+  #if defined(OPENTENS_USE_STM32_CUBE_LL)
+constexpr uint32_t  BOOST_A_CHANNEL = LL_TIM_CHANNEL_CH4;
+  #elif defined(OPENTENS_USE_STM32_LIBOPENCM3)
+constexpr tim_oc_id BOOST_A_CHANNEL = TIM_OC4;
+  #elif defined(OPENTENS_USE_STM32_CMSIS) || defined(OPENTENS_USE_STM32_CHIBIOS)
+constexpr uint32_t  BOOST_A_CHANNEL = 4;
+  #endif
+#endif
+
+// 通道A H桥正向 PB10
+constexpr gpio_stm32_t IN1_A_PIN = {
 	.port = GPIOB,
-#if defined(OPENTENS_USE_STM32_CUBE_LL)
+#if defined(OPENTENS_USE_STM32_CUBE_LL) || defined(OPENTENS_USE_STM32_ARDUINO)
 	.mask = LL_GPIO_PIN_10,
 #elif defined(OPENTENS_USE_STM32_LIBOPENCM3)
 	.mask = GPIO10,
-#elif defined(OPENTENS_USE_STM32_CMSIS)
+#elif defined(OPENTENS_USE_STM32_CMSIS) || defined(OPENTENS_USE_STM32_CHIBIOS)
 	.mask = 1UL << 10,
 #endif
 #if defined(OPENTENS_USE_STM32_ARDUINO)
@@ -48,55 +39,108 @@ constexpr stm32_pin_t IN2_A_PIN = {
 #endif
 };
 
+// 通道A H桥反向 PB11
+constexpr gpio_stm32_t IN2_A_PIN = {
+	.port = GPIOB,
+#if defined(OPENTENS_USE_STM32_CUBE_LL) || defined(OPENTENS_USE_STM32_ARDUINO)
+	.mask = LL_GPIO_PIN_11,
+#elif defined(OPENTENS_USE_STM32_LIBOPENCM3)
+	.mask = GPIO11,
+#elif defined(OPENTENS_USE_STM32_CMSIS) || defined(OPENTENS_USE_STM32_CHIBIOS)
+	.mask = 1UL << 11,
+#endif
+#if defined(OPENTENS_USE_STM32_ARDUINO)
+	.pin = PB11,
+#endif
+};
+
+
+// 通道B boost PWM, PA6 (TIM3_CH1)
+#if defined(OPENTENS_USE_STM32_ARDUINO)
+constexpr uint8_t      BOOST_B_PIN = PA6;
+#else
+constexpr gpio_stm32_t BOOST_B_PIN = {
+	.port = GPIOA,
+  #if defined(OPENTENS_USE_STM32_CUBE_LL)
+	.mask = LL_GPIO_PIN_6,
+  #elif defined(OPENTENS_USE_STM32_LIBOPENCM3)
+	.mask = GPIO6,
+  #elif defined(OPENTENS_USE_STM32_CMSIS) || defined(OPENTENS_USE_STM32_CHIBIOS)
+	.mask = 1UL << 6,
+  #endif
+};
+
+  #if defined(OPENTENS_USE_STM32_CUBE_LL)
+constexpr uint32_t  BOOST_B_CHANNEL = LL_TIM_CHANNEL_CH1;
+  #elif defined(OPENTENS_USE_STM32_LIBOPENCM3)
+constexpr tim_oc_id BOOST_B_CHANNEL = TIM_OC1;
+  #elif defined(OPENTENS_USE_STM32_CMSIS) || defined(OPENTENS_USE_STM32_CHIBIOS)
+constexpr uint32_t  BOOST_B_CHANNEL = 1;
+  #endif
+#endif
+
+// 通道B H桥正向 PA7
+constexpr gpio_stm32_t IN1_B_PIN = {
+	.port = GPIOA,
+#if defined(OPENTENS_USE_STM32_CUBE_LL) || defined(OPENTENS_USE_STM32_ARDUINO)
+	.mask = LL_GPIO_PIN_7,
+#elif defined(OPENTENS_USE_STM32_LIBOPENCM3)
+	.mask = GPIO7,
+#elif defined(OPENTENS_USE_STM32_CMSIS) || defined(OPENTENS_USE_STM32_CHIBIOS)
+	.mask = 1UL << 7,
+#endif
+#if defined(OPENTENS_USE_STM32_ARDUINO)
+	.pin = PA7,
+#endif
+};
+
+// 通道B H桥反向 PB0
+constexpr gpio_stm32_t IN2_B_PIN = {
+    .port = GPIOB,
+#if defined(OPENTENS_USE_STM32_CUBE_LL) || defined(OPENTENS_USE_STM32_ARDUINO)
+	.mask = LL_GPIO_PIN_0,
+#elif defined(OPENTENS_USE_STM32_LIBOPENCM3)
+	.mask = GPIO0,
+#elif defined(OPENTENS_USE_STM32_CMSIS) || defined(OPENTENS_USE_STM32_CHIBIOS)
+    .mask = 1U << 0,
+#endif
+#if defined(OPENTENS_USE_STM32_ARDUINO)
+    .pin = PB0,
+#endif
+};
 
 // LED, PC13
 #if defined(OPENTENS_USE_STM32_ARDUINO)
-constexpr uint8_t     LED_PIN = PC13;
+constexpr uint8_t      LED_PIN = PC13;
 #else
-constexpr stm32_pin_t LED_PIN = {
+constexpr gpio_stm32_t LED_PIN = {
 	.port = GPIOC,
 #if defined(OPENTENS_USE_STM32_CUBE_LL)
 	.mask = LL_GPIO_PIN_13,
 #elif defined(OPENTENS_USE_STM32_LIBOPENCM3)
 	.mask = GPIO13,
-#elif defined(OPENTENS_USE_STM32_CMSIS)
+#elif defined(OPENTENS_USE_STM32_CMSIS) || defined(OPENTENS_USE_STM32_CHIBIOS)
 	.mask = 1UL << 13,
 #endif
 };
 #endif
 
 
-// Keypad
+#if 0
+// 3x3 matrix keypad: rows are inputs, columns are open-drain outputs.
 #if defined(OPENTENS_USE_STM32_ARDUINO)
-constexpr uint8_t     MATRIX_KEYPAD_ROWS[] = {
-	PB5, PB4, PB3, PA15,
+constexpr gpio_stm32_t MATRIX_KEYPAD_ROWS[] = {
+	{GPIOA, 1U << 3, PA3}, {GPIOA, 1U << 4, PA4}, {GPIOA, 1U << 5, PA5}
+};
+constexpr gpio_stm32_t MATRIX_KEYPAD_COLUMNS[] = {
+	{GPIOA, 1U << 2, PA2}, {GPIOA, 1U << 1, PA1}, {GPIOA, 1U << 0, PA0}
 };
 #else
-constexpr stm32_pin_t MATRIX_KEYPAD_ROWS[] = {
-#if defined(OPENTENS_USE_STM32_CUBE_LL)
-	{GPIOB, LL_GPIO_PIN_5}, {GPIOB, LL_GPIO_PIN_4}, {GPIOB, LL_GPIO_PIN_3}, {GPIOA, LL_GPIO_PIN_15},
-#elif defined(OPENTENS_USE_STM32_LIBOPENCM3)
-	{GPIOB, GPIO5}, {GPIOB, GPIO4}, {GPIOB, GPIO3}, {GPIOA, GPIO15},
-#elif defined(OPENTENS_USE_STM32_CMSIS)
-	{GPIOB, 1UL << 5}, {GPIOB, 1UL << 4}, {GPIOB, 1UL << 3}, {GPIOA, 1UL << 15},
-#endif
+constexpr gpio_stm32_t MATRIX_KEYPAD_ROWS[] = {
+	{GPIOA, 1U << 3}, {GPIOA, 1U << 4}, {GPIOA, 1U << 5}
+};
+constexpr gpio_stm32_t MATRIX_KEYPAD_COLUMNS[] = {
+	{GPIOA, 1U << 2}, {GPIOA, 1U << 1}, {GPIOA, 1U << 0}
 };
 #endif
-constexpr uint8_t MATRIX_KEYPAD_ROW_COUNT = sizeof(MATRIX_KEYPAD_ROWS) / sizeof(MATRIX_KEYPAD_ROWS[0]);
-
-#if defined(OPENTENS_USE_STM32_ARDUINO)
-constexpr uint8_t     MATRIX_KEYPAD_COLUMNS[] = {
-	PB6, PB7, PB8, PB9,
-};
-#else
-constexpr stm32_pin_t MATRIX_KEYPAD_COLUMNS[] = {
-#if defined(OPENTENS_USE_STM32_CUBE_LL)
-	{GPIOB, LL_GPIO_PIN_6}, {GPIOB, LL_GPIO_PIN_7}, {GPIOB, LL_GPIO_PIN_8}, {GPIOB, LL_GPIO_PIN_9},
-#elif defined(OPENTENS_USE_STM32_LIBOPENCM3)
-	{GPIOB, GPIO6}, {GPIOB, GPIO7}, {GPIOB, GPIO8}, {GPIOB, GPIO9},
-#elif defined(OPENTENS_USE_STM32_CMSIS)
-	{GPIOB, 1UL << 6}, {GPIOB, 1UL << 7}, {GPIOB, 1UL << 8}, {GPIOB, 1UL << 9},
 #endif
-};
-#endif
-constexpr uint8_t MATRIX_KEYPAD_COLUMN_COUNT = sizeof(MATRIX_KEYPAD_COLUMNS) / sizeof(MATRIX_KEYPAD_COLUMNS[0]);

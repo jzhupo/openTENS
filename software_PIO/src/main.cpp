@@ -1,23 +1,168 @@
-#include "channel.hpp"
-#if defined(OPENTENS_USE_ESP32_ARDUINO) || defined(OPENTENS_USE_ESP32_IDF)
-  #include "dg_lab.hpp"
-#endif
+#include <string.h>
 #if defined(OPENTENS_USE_ESP32_IDF)
   #include <esp_rom_sys.h>
+  #include <esp_random.h>
 #elif defined(OPENTENS_USE_STM32_LIBOPENCM3)
   #include <libopencm3/stm32/rcc.h>
   #include <libopencm3/cm3/nvic.h>
 #endif
 
-constexpr uint32_t BOOST_PWM_MAX_DUTY = 70UL * 255UL / 100UL; // 占空比 (0~255*70%)
+#include "channel.hpp"
+#if defined(OPENTENS_USE_ESP32_IDF) || defined(OPENTENS_USE_ESP32_ARDUINO)
+  #include "dg_lab.hpp"
+#endif
 
-constexpr uint16_t inter_gap_width_us = 350; // 正负脉冲相间延迟固定为 350us
-constexpr uint16_t min_rest_cycle_us  = 350; // 周期末尾最小保护空闲时间为 350us
 
+#if 1
+constexpr uint32_t BOOST_PWM_MAX_DUTY = 128; // 8 位 PWM 最大占空比 50%
+#else
+constexpr uint32_t BOOST_PWM_MAX_DUTY = 70UL * 255UL / 100UL; // 8 位 PWM 最大占空比 70%
+#endif
+
+constexpr uint16_t INTER_GAP_WIDTH_US = 350; // 正负脉冲相间延迟固定为 350us
+constexpr uint16_t MIN_REST_CYCLE_US  = 350; // 周期末尾最小保护空闲时间为 350us
+
+constexpr uint8_t RANDOM_PLAY_ROUNDS = 2;
+
+
+// 实例化通道A
+Channel_t channel_A = {
+#if defined(OPENTENS_USE_ESP32_IDF) || defined(OPENTENS_USE_ESP32_ARDUINO) || defined(OPENTENS_USE_STM32_CHIBIOS) || defined(OPENTENS_USE_STM32_ARDUINO)
+	.timer = nullptr,
+#endif
+#if defined(OPENTENS_USE_ESP32_IDF) || defined(OPENTENS_USE_ESP32_ARDUINO)
+	.timer_mutex = portMUX_INITIALIZER_UNLOCKED,
+#elif defined(OPENTENS_USE_STM32_CHIBIOS)
+	.timer_config = {},
+#endif
+	.waveform = nullptr,
+	.mirror = nullptr,
+	.section_elapsed_ms = 0,
+	.pulse_period_ms = 0,
+	.pos_pulse_width_us = 0,
+	.neg_pulse_width_us = 0,
+	.global_intensity = 10,
+	.section_index = 0,
+	.waveform_round = 0,
+	.pulse_phase = PHASE_POS_PULSE,
+	.running = false,
+	.random = false,
+#if defined(OPENTENS_USE_ESP32_IDF) || defined(OPENTENS_USE_ESP32_ARDUINO)
+	.pin_boost = BOOST_A_PIN,
+	.ledc_boost = LEDC_CHANNEL_0,
+#elif defined(OPENTENS_USE_STM32_CUBE_LL)
+	.ledc_boost = BOOST_A_CHANNEL,
+#elif defined(OPENTENS_USE_STM32_LIBOPENCM3) || defined(OPENTENS_USE_STM32_CMSIS) || defined(OPENTENS_USE_STM32_CHIBIOS)
+	.pin_boost = BOOST_A_PIN,
+	.ledc_boost = BOOST_A_CHANNEL,
+#elif defined(OPENTENS_USE_STM32_ARDUINO)
+	.pin_boost = BOOST_A_PIN,
+#endif
+	.pin_in1 = IN1_A_PIN,
+	.pin_in2 = IN2_A_PIN,
+#if defined(OPENTENS_USE_ESP32_IDF) || defined(OPENTENS_USE_ESP32_ARDUINO)
+	.raw_waveform = "",
+#endif
+};
+
+// 实例化通道B
+Channel_t channel_B = {
+#if defined(OPENTENS_USE_ESP32_IDF) || defined(OPENTENS_USE_ESP32_ARDUINO) || defined(OPENTENS_USE_STM32_CHIBIOS) || defined(OPENTENS_USE_STM32_ARDUINO)
+	.timer = nullptr,
+#endif
+#if defined(OPENTENS_USE_ESP32_IDF) || defined(OPENTENS_USE_ESP32_ARDUINO)
+	.timer_mutex = portMUX_INITIALIZER_UNLOCKED,
+#elif defined(OPENTENS_USE_STM32_CHIBIOS)
+	.timer_config = {},
+#endif
+	.waveform = nullptr,
+	.mirror = nullptr,
+	.section_elapsed_ms = 0,
+	.pulse_period_ms = 0,
+	.pos_pulse_width_us = 0,
+	.neg_pulse_width_us = 0,
+	.global_intensity = 10,
+	.section_index = 0,
+	.waveform_round = 0,
+	.pulse_phase = PHASE_POS_PULSE,
+	.running = false,
+	.random = false,
+#if defined(OPENTENS_USE_ESP32_IDF) || defined(OPENTENS_USE_ESP32_ARDUINO)
+	.pin_boost = BOOST_B_PIN,
+	.ledc_boost = LEDC_CHANNEL_1,
+#elif defined(OPENTENS_USE_STM32_CUBE_LL)
+	.ledc_boost = BOOST_B_CHANNEL,
+#elif defined(OPENTENS_USE_STM32_LIBOPENCM3) || defined(OPENTENS_USE_STM32_CMSIS) || defined(OPENTENS_USE_STM32_CHIBIOS)
+	.pin_boost = BOOST_B_PIN,
+	.ledc_boost = BOOST_B_CHANNEL,
+#elif defined(OPENTENS_USE_STM32_ARDUINO)
+	.pin_boost = BOOST_B_PIN,
+#endif
+	.pin_in1 = IN1_B_PIN,
+	.pin_in2 = IN2_B_PIN,
+#if defined(OPENTENS_USE_ESP32_IDF) || defined(OPENTENS_USE_ESP32_ARDUINO)
+	.raw_waveform = "",
+#endif
+};
+
+#if defined(OPENTENS_USE_ESP32_IDF) || defined(OPENTENS_USE_ESP32_ARDUINO)
+SemaphoreHandle_t waveform_mutex = nullptr;
+Waveform_t waveform_A = {};
+Waveform_t waveform_B = {};
+Waveform_t waveform_X = {};
+#elif defined(OPENTENS_USE_STM32_CHIBIOS)
+static const PWMConfig pwm_config = {
+	.frequency = 3600000U,
+	.period = 144U,
+	.callback = nullptr,
+	.channels = {
+		{
+			.mode = PWM_OUTPUT_ACTIVE_HIGH,
+			.callback = nullptr,
+		},
+		{
+			.mode = PWM_OUTPUT_DISABLED,
+			.callback = nullptr,
+		},
+		{
+			.mode = PWM_OUTPUT_DISABLED,
+			.callback = nullptr,
+		},
+		{
+			.mode = PWM_OUTPUT_ACTIVE_HIGH,
+			.callback = nullptr,
+		},
+	},
+	.cr2 = 0,
+	.bdtr = 0,
+	.dier = 0,
+};
+#elif defined(OPENTENS_USE_STM32_ARDUINO)
+static HardwareTimer tim2_instance(TIM2);
+#endif
+
+// Called inside the channel critical section; ESP32 callers also hold waveform_mutex.
+static void updateChannelWaveform(Channel_t *channel, const Waveform_t *waveform) {
+#if defined(OPENTENS_USE_ESP32_IDF) || defined(OPENTENS_USE_ESP32_ARDUINO)
+	Waveform_t *target = channel == &channel_A ? &waveform_A : &waveform_B;
+	*target = *waveform;
+	for (size_t i = 0; i < target->section_count; ++i) {
+		target->sections[i].pulses = target->pulses_pool +
+			(waveform->sections[i].pulses - waveform->pulses_pool);
+	}
+	channel->waveform = target;
+#else
+	channel->waveform = waveform;
+#endif
+	channel->section_index = 0;
+	channel->section_elapsed_ms = 0;
+	channel->waveform_round = 0;
+	channel->pulse_phase = PHASE_POS_PULSE;
+}
 
 static void IRAM_ATTR updatePulsePeriod(Channel_t *channel) {
 	// 有效性检查放在 parseWaveform
-	const Section_t *section_data = &channel->waveform.sections[channel->section_index];
+	const Section_t *section_data = &channel->waveform->sections[channel->section_index];
 	const uint32_t section_elapsed_ms = channel->section_elapsed_ms;
 	uint16_t unit_index = static_cast<uint16_t>(section_elapsed_ms / section_data->unit_time_ms);
 	if (unit_index >= section_data->unit_count) {
@@ -61,13 +206,13 @@ static void IRAM_ATTR updatePulsePeriod(Channel_t *channel) {
 	}
 
 	const int16_t base_period_ms = section_data->period_start_ms + period_delta;
-	if (channel->waveform.speed_factor == 0 || channel->waveform.speed_factor == 1) {
+	if (channel->waveform->speed_factor == 0 || channel->waveform->speed_factor == 1) {
 		channel->pulse_period_ms = base_period_ms;
 	} else {
-		channel->pulse_period_ms = base_period_ms / channel->waveform.speed_factor;
+		channel->pulse_period_ms = base_period_ms / channel->waveform->speed_factor;
 	}
 	const uint32_t total_active_pulse_us = channel->pos_pulse_width_us
-		+ inter_gap_width_us + channel->neg_pulse_width_us + min_rest_cycle_us;
+		+ INTER_GAP_WIDTH_US + channel->neg_pulse_width_us + MIN_REST_CYCLE_US;
 	const uint16_t min_period_ms = static_cast<uint16_t>((total_active_pulse_us + 999UL) / 1000UL);
 	if (channel->pulse_period_ms < min_period_ms) {
 		channel->pulse_period_ms = min_period_ms;
@@ -75,7 +220,7 @@ static void IRAM_ATTR updatePulsePeriod(Channel_t *channel) {
 }
 
 static bool IRAM_ATTR updatePulseCounter(Channel_t *channel) {
-	const uint32_t this_section_time_ms = channel->waveform.sections[channel->section_index].section_time_ms;
+	const uint32_t this_section_time_ms = channel->waveform->sections[channel->section_index].section_time_ms;
 	channel->section_elapsed_ms = channel->section_elapsed_ms + channel->pulse_period_ms;
 
 	if (channel->section_elapsed_ms < this_section_time_ms) {
@@ -84,10 +229,13 @@ static bool IRAM_ATTR updatePulseCounter(Channel_t *channel) {
 	// 达到或超过该小节总时间，无缝切入下一小节
 	channel->section_elapsed_ms -= this_section_time_ms;
 	channel->section_index = channel->section_index + 1;
-	if (channel->section_index >= channel->waveform.section_count) {
+	if (channel->section_index >= channel->waveform->section_count) {
 		channel->section_index = 0;
+		if (channel->waveform_round < 255) {
+			channel->waveform_round = channel->waveform_round + 1;
+		}
 	}
-	const uint32_t next_section_time_ms = channel->waveform.sections[channel->section_index].section_time_ms;
+	const uint32_t next_section_time_ms = channel->waveform->sections[channel->section_index].section_time_ms;
 	// 从长小节切到短小节，或异常 frequency_A/B
 	if (channel->section_elapsed_ms >= next_section_time_ms) {
 		channel->section_elapsed_ms %= next_section_time_ms;
@@ -99,14 +247,22 @@ static bool IRAM_ATTR updatePulseCounter(Channel_t *channel) {
 
 
 // GPIO控制
-static inline void IRAM_ATTR updatePinBridge(Channel_t *channel, bool pin1, bool pin2) {
-#if defined(OPENTENS_USE_STM32_LIBOPENCM3)
-	if ((channel->pin_in1.port == channel->pin_in2.port) && (!pin1 && !pin2)) {
+static inline __attribute__((always_inline)) void IRAM_ATTR updatePinBridge(Channel_t *channel, bool pin1, bool pin2) {
+	if (channel == nullptr) {
+		return;
+	}
+#if defined(OPENTENS_USE_ESP32_IDF) || defined(OPENTENS_USE_ESP32_ARDUINO)
+#else
+	if ((channel->pin_in1.port == channel->pin_in2.port) && !pin1 && !pin2) {
+#if defined(OPENTENS_USE_STM32_CUBE_LL) || defined(OPENTENS_USE_STM32_ARDUINO)
+		LL_GPIO_ResetOutputPin(channel->pin_in1.port, channel->pin_in1.mask | channel->pin_in2.mask);
+#elif defined(OPENTENS_USE_STM32_LIBOPENCM3)
 		gpio_clear(channel->pin_in1.port, channel->pin_in1.mask | channel->pin_in2.mask);
-	} else
 #elif defined(OPENTENS_USE_STM32_CMSIS)
-	if ((channel->pin_in1.port == channel->pin_in2.port) && (!pin1 && !pin2)) {
 		WRITE_REG(channel->pin_in1.port->BRR, channel->pin_in1.mask | channel->pin_in2.mask);
+#elif defined(OPENTENS_USE_STM32_CHIBIOS)
+		palClearPort(channel->pin_in1.port, channel->pin_in1.mask | channel->pin_in2.mask);
+#endif
 	} else
 #endif
 	{
@@ -123,30 +279,20 @@ static inline void IRAM_ATTR updatePinBridge(Channel_t *channel, bool pin1, bool
 			updatePinOutput(channel->pin_in2, true);
 		}
 	}
-#if defined(OPENTENS_USE_ESP32_ARDUINO) || defined(OPENTENS_USE_ESP32_IDF)
-	if (channel->mirror != nullptr) {
-		if (!pin1) {
-			updatePinOutput(channel->mirror->pin_in1, false);
-		}
-		if (!pin2) {
-			updatePinOutput(channel->mirror->pin_in2, false);
-		}
-		if (pin1) {
-			updatePinOutput(channel->mirror->pin_in1, true);
-		}
-		if (pin2) {
-			updatePinOutput(channel->mirror->pin_in2, true);
-		}
-	}
-#endif
 }
 
 static void IRAM_ATTR updatePinBoost(Channel_t *channel, bool enable) {
+	if (channel == nullptr) {
+		return;
+	}
 	uint32_t final_duty = 0;
 	if (enable && channel->running) {
 		if (channel->global_intensity >= 100) {
 			final_duty = BOOST_PWM_MAX_DUTY;
 		} else if (channel->global_intensity > 0) {
+#if 1
+			final_duty = BOOST_PWM_MAX_DUTY + channel->global_intensity - 100UL;
+#else
 			// 二次衰减法，让每一档 out (1~178) 的增加幅度，随着in (1~100) 的升高而减小，
 			// 并且还要确保每一档都有物理变化。
 			// 理想 out = 178 - 1.01 * (100 - in) - 0.007878 * (100 - in)^2
@@ -154,30 +300,270 @@ static void IRAM_ATTR updatePinBoost(Channel_t *channel, bool enable) {
 			const uint32_t diff1 = 100UL - channel->global_intensity;
 			const uint32_t diff2 = (diff1 * diff1) >> 7UL;
 			final_duty = BOOST_PWM_MAX_DUTY - diff1 - diff2;
+#endif
 		}
 	}
-#if defined(OPENTENS_USE_ESP32_ARDUINO)
-	ledcWriteChannel(channel->ledc_boost, final_duty);
-	if (channel->mirror != nullptr) {
-		ledcWriteChannel(channel->mirror->ledc_boost, final_duty);
-	}
-#elif defined(OPENTENS_USE_ESP32_IDF)
+#if defined(OPENTENS_USE_ESP32_IDF)
 	ledc_set_duty(LEDC_LOW_SPEED_MODE, channel->ledc_boost, final_duty);
 	ledc_update_duty(LEDC_LOW_SPEED_MODE, channel->ledc_boost);
-	if (channel->mirror != nullptr) {
-		ledc_set_duty(LEDC_LOW_SPEED_MODE, channel->mirror->ledc_boost, final_duty);
-		ledc_update_duty(LEDC_LOW_SPEED_MODE, channel->mirror->ledc_boost);
-	}
+#elif defined(OPENTENS_USE_ESP32_ARDUINO)
+	ledcWriteChannel(channel->ledc_boost, final_duty);
 #elif defined(OPENTENS_USE_STM32_CUBE_LL)
-	LL_TIM_OC_SetCompareCH3(TIM3, final_duty * 144U / 256U);
+	if (channel->ledc_boost == LL_TIM_CHANNEL_CH1) {
+		LL_TIM_OC_SetCompareCH1(TIM3, final_duty * 144U / 256U);
+	} else if (channel->ledc_boost == LL_TIM_CHANNEL_CH2) {
+		LL_TIM_OC_SetCompareCH2(TIM3, final_duty * 144U / 256U);
+	} else if (channel->ledc_boost == LL_TIM_CHANNEL_CH3) {
+		LL_TIM_OC_SetCompareCH3(TIM3, final_duty * 144U / 256U);
+	} else if (channel->ledc_boost == LL_TIM_CHANNEL_CH4) {
+		LL_TIM_OC_SetCompareCH4(TIM3, final_duty * 144U / 256U);
+	}
 #elif defined(OPENTENS_USE_STM32_LIBOPENCM3)
-	timer_set_oc_value(TIM3, TIM_OC3, final_duty * 144U / 256U);
+	timer_set_oc_value(TIM3, channel->ledc_boost, final_duty * 144U / 256U);
 #elif defined(OPENTENS_USE_STM32_CMSIS)
-	WRITE_REG(TIM3->CCR3, final_duty * 144U / 256U);
-#else
-	analogWrite(BOOST_A_PIN, final_duty);
+	if (channel->ledc_boost == 1) {
+		WRITE_REG(TIM3->CCR1, final_duty * 144U / 256U);
+	} else if (channel->ledc_boost == 2) {
+		WRITE_REG(TIM3->CCR2, final_duty * 144U / 256U);
+	} else if (channel->ledc_boost == 3) {
+		WRITE_REG(TIM3->CCR3, final_duty * 144U / 256U);
+	} else if (channel->ledc_boost == 4) {
+		WRITE_REG(TIM3->CCR4, final_duty * 144U / 256U);
+	}
+#elif defined(OPENTENS_USE_STM32_CHIBIOS)
+	pwmEnableChannelI(&PWMD3, channel->ledc_boost - 1U, final_duty * 144U / 256U);
+#elif defined(OPENTENS_USE_STM32_ARDUINO)
+	analogWrite(channel->pin_boost, final_duty);
 #endif
 }
+
+
+// 硬件定时器
+static void IRAM_ATTR updateTimerPeriod(Channel_t *channel, uint64_t period_us) {
+#if defined(OPENTENS_USE_ESP32_IDF)
+	gptimer_alarm_config_t alarm_cfg = {};
+	alarm_cfg.alarm_count = period_us;
+	alarm_cfg.reload_count = 0;
+	alarm_cfg.flags.auto_reload_on_alarm = true;
+	gptimer_set_raw_count(channel->timer, 0);
+	gptimer_set_alarm_action(channel->timer, &alarm_cfg);
+#elif defined(OPENTENS_USE_ESP32_ARDUINO)
+	timerWrite(channel->timer, 0);
+	timerAlarm(channel->timer, period_us, true, 0);
+#elif defined(OPENTENS_USE_STM32_CUBE_LL) || defined(OPENTENS_USE_STM32_LIBOPENCM3) || defined(OPENTENS_USE_STM32_CMSIS)
+	// TIM2 时钟为 72MHz，PSC 和 ARR 都是 16 位。
+	const uint64_t timer_cycles = ((period_us > 0) ? period_us : 1ULL) * 72ULL;
+	// 选择能容纳目标周期的最小分频系数。
+	const uint32_t divider = static_cast<uint32_t>((timer_cycles + 65535ULL) / 65536ULL);
+	// 向上取整，避免实际等待短于目标等待。
+	const uint32_t ticks = static_cast<uint32_t>((timer_cycles + divider - 1ULL) / divider);
+	const uint32_t prescaler = divider - 1U;
+	const uint32_t reload = ticks - 1U;
+  #if defined(OPENTENS_USE_STM32_CUBE_LL)
+	LL_TIM_SetPrescaler(TIM2, prescaler);
+	LL_TIM_SetAutoReload(TIM2, reload);
+  #elif defined(OPENTENS_USE_STM32_LIBOPENCM3)
+	timer_set_prescaler(TIM2, prescaler);
+	timer_set_period(TIM2, reload);
+  #elif defined(OPENTENS_USE_STM32_CMSIS)
+	WRITE_REG(TIM2->PSC, prescaler);
+	WRITE_REG(TIM2->ARR, reload);
+  #endif
+#elif defined(OPENTENS_USE_STM32_CHIBIOS)
+	// 调用者必须持有 OSAL 锁。当前波形等待范围为 1us～2.6s。
+	// TIM2 的 16 位 ARR 最多支持 65536 次计数；GPT 的整数 frequency
+	// 必须整除定时器时钟，因此选择能容纳等待且整除时钟的最小分频系数。
+	const uint32_t clock_hz = channel->timer->clock;
+	const uint64_t timer_cycles = (period_us > 0 ? period_us : 1ULL) * clock_hz / 1000000ULL;
+	uint32_t divider = (uint32_t)((timer_cycles + 65535ULL) / 65536ULL);
+	while (clock_hz % divider != 0U) {
+		divider++;
+	}
+	const gptfreq_t frequency = clock_hz / divider;
+	const gptcnt_t ticks = (gptcnt_t)((timer_cycles + divider - 1ULL) / divider);
+
+	if (channel->timer->state != GPT_READY) {
+		gptStopTimerI(channel->timer);
+	}
+	if (channel->timer_config.frequency != frequency) {
+		channel->timer_config.frequency = frequency;
+		// 停止计时后驱动为 GPT_READY。gptStart() 会自行加锁，不能在
+		// 当前中断/锁内调用；使用本项目 STM32 GPT 底层接口重配频率。
+		gpt_lld_start(channel->timer);
+	}
+	// 向上取整后的等待只触发一次中断，不再分段续接。
+	gptStartOneShotI(channel->timer, ticks);
+#elif defined(OPENTENS_USE_STM32_ARDUINO)
+	channel->timer->setOverflow(static_cast<uint32_t>(period_us), MICROSEC_FORMAT);
+#endif
+	// 触发软件更新事件 (UG)，让新的 PSC 和 ARR 立即加载进硬件影子寄存器并清零计数器 CNT
+	// 注意：UG 事件会置位 UIF 中断标志，必须在紧接着的一行立刻 ClearFlag，防止误触发中断！
+#if defined(OPENTENS_USE_STM32_CUBE_LL)
+	LL_TIM_GenerateEvent_UPDATE(TIM2);
+	__DSB();
+	LL_TIM_ClearFlag_UPDATE(TIM2);
+#elif defined(OPENTENS_USE_STM32_LIBOPENCM3)
+	timer_generate_event(TIM2, TIM_EGR_UG);
+	__asm__ volatile("dsb");
+	timer_clear_flag(TIM2, TIM_SR_UIF);
+#elif defined(OPENTENS_USE_STM32_CMSIS)
+	WRITE_REG(TIM2->EGR, TIM_EGR_UG);
+	__DSB();
+	WRITE_REG(TIM2->SR, ~TIM_SR_UIF);
+#elif defined(OPENTENS_USE_STM32_ARDUINO)
+	channel->timer->refresh();
+	__DSB();
+	__HAL_TIM_CLEAR_IT(channel->timer->getHandle(), TIM_IT_UPDATE);
+#endif
+	static_cast<void>(channel);
+}
+
+static void IRAM_ATTR handleTimer(Channel_t *channel) {
+	ENTER_CRITICAL_LOCK(channel->timer_mutex);
+
+	if (!channel->running) {
+		updatePinBridge(channel, false, false);
+		updatePinBoost(channel, false);
+		updatePinBridge(channel->mirror, false, false);
+		updatePinBoost(channel->mirror, false);
+		EXIT_CRITICAL_LOCK(channel->timer_mutex);
+		return;
+	}
+
+	if (channel->random &&
+		(channel->waveform_round >= RANDOM_PLAY_ROUNDS) &&
+		(channel->pulse_phase == PHASE_POS_PULSE ||
+		channel->pulse_phase == PHASE_SLEEP_END ||
+		channel->pulse_phase == PHASE_REST_CYCLE)) {
+		updatePinBridge(channel, false, false);
+		updatePinBridge(channel->mirror, false, false);
+		updatePinBoost(channel, false);
+		updatePinBoost(channel->mirror, false);
+		channel->pulse_phase = PHASE_REST_CYCLE;
+		updateTimerPeriod(channel, 1000000ULL);
+		EXIT_CRITICAL_LOCK(channel->timer_mutex);
+		return;
+	}
+
+	switch (channel->pulse_phase) {
+		case PHASE_SLEEP_END:
+			updatePinBoost(channel, true);
+			updatePinBoost(channel->mirror, true);
+			[[fallthrough]];
+
+		case PHASE_POS_PULSE:
+			if (channel->pos_pulse_width_us > 0) {
+				updatePinBridge(channel, true, false);
+				updatePinBridge(channel->mirror, true, false);
+				channel->pulse_phase = PHASE_INTER_GAP;
+				updateTimerPeriod(channel, channel->pos_pulse_width_us);
+				break;
+			}
+			[[fallthrough]];
+
+		case PHASE_INTER_GAP:
+			updatePinBridge(channel, false, false);
+			updatePinBridge(channel->mirror, false, false);
+			if (channel->neg_pulse_width_us > 0) {
+				channel->pulse_phase = PHASE_NEG_PULSE;
+			} else {
+				channel->pulse_phase = PHASE_REST_CYCLE;
+			}
+			updateTimerPeriod(channel, INTER_GAP_WIDTH_US);
+			break;
+
+		case PHASE_NEG_PULSE:
+			if (channel->neg_pulse_width_us > 0) {
+				updatePinBridge(channel, false, true);
+				updatePinBridge(channel->mirror, false, true);
+				channel->pulse_phase = PHASE_REST_CYCLE;
+				updateTimerPeriod(channel, channel->neg_pulse_width_us);
+				break;
+			}
+			[[fallthrough]];
+
+		case PHASE_REST_CYCLE:
+			updatePinBridge(channel, false, false);
+			updatePinBridge(channel->mirror, false, false);
+			{
+				const bool is_round_finished = updatePulseCounter(channel);
+				if (is_round_finished && (channel->waveform->pulse_section_pause_time > 0)) {
+					channel->pulse_phase = PHASE_SLEEP_START;
+				} else {
+					channel->pulse_phase = PHASE_POS_PULSE;
+				}
+
+				const uint64_t total_cycle_us = static_cast<uint64_t>(channel->pulse_period_ms) * 1000ULL;
+				const uint64_t active_h_bridge_us = static_cast<uint64_t>(channel->pos_pulse_width_us)
+					+ static_cast<uint64_t>(INTER_GAP_WIDTH_US) + static_cast<uint64_t>(channel->neg_pulse_width_us);
+
+				uint64_t remaining_us = static_cast<uint64_t>(MIN_REST_CYCLE_US);
+				if (total_cycle_us > active_h_bridge_us + MIN_REST_CYCLE_US) {
+					remaining_us = total_cycle_us - active_h_bridge_us;
+				}
+				updatePulsePeriod(channel);
+				updateTimerPeriod(channel, remaining_us);
+			}
+			break;
+
+		case PHASE_SLEEP_START:
+			updatePinBoost(channel, false);
+			updatePinBoost(channel->mirror, false);
+			channel->pulse_phase = PHASE_SLEEP_END;
+			{
+				const uint64_t sleep_us = static_cast<uint64_t>(
+					channel->waveform->pulse_section_pause_time) * 100000ULL;
+				updateTimerPeriod(channel, sleep_us);
+			}
+			break;
+
+		default:
+			break;
+	}
+
+	EXIT_CRITICAL_LOCK(channel->timer_mutex);
+}
+
+
+// 通道A 定时器中断入口
+#if defined(OPENTENS_USE_ESP32_IDF) || defined(OPENTENS_USE_ESP32_ARDUINO) || defined(OPENTENS_USE_STM32_ARDUINO)
+void IRAM_ATTR onTimerChA(void) {
+	handleTimer(&channel_A);
+}
+#elif defined(OPENTENS_USE_STM32_CUBE_LL) || defined(OPENTENS_USE_STM32_CMSIS)
+extern "C" void TIM2_IRQHandler(void) {
+  #if defined(OPENTENS_USE_STM32_CUBE_LL)
+	if (LL_TIM_IsActiveFlag_UPDATE(TIM2) != 0) {
+		LL_TIM_ClearFlag_UPDATE(TIM2);
+  #elif defined(OPENTENS_USE_STM32_CMSIS)
+	if (READ_BIT(TIM2->SR, TIM_SR_UIF) != 0) {
+		WRITE_REG(TIM2->SR, ~TIM_SR_UIF);
+  #endif
+		handleTimer(&channel_A);
+	}
+}
+#elif defined(OPENTENS_USE_STM32_LIBOPENCM3)
+extern "C" void tim2_isr(void) {
+	if (timer_get_flag(TIM2, TIM_SR_UIF)) {
+		timer_clear_flag(TIM2, TIM_SR_UIF);
+		handleTimer(&channel_A);
+	}
+}
+#elif defined(OPENTENS_USE_STM32_CHIBIOS)
+static void onTimerChA(GPTDriver *timer) {
+	handleTimer(&channel_A);
+	static_cast<void>(timer);
+}
+#endif
+
+
+// 通道B 定时器中断入口
+#if defined(OPENTENS_USE_ESP32_IDF) || defined(OPENTENS_USE_ESP32_ARDUINO)
+void IRAM_ATTR onTimerChB(void) {
+	handleTimer(&channel_B);
+}
+#endif
+
 
 #if defined(OPENTENS_USE_STM32_CMSIS)
 void stm32PinMode(GPIO_TypeDef *port, uint32_t pin_mask, uint8_t cnf, uint8_t mode) {
@@ -214,21 +600,29 @@ void stm32PinMode(GPIO_TypeDef *port, uint32_t pin_mask, uint8_t cnf, uint8_t mo
 
 void setupGPIO(Channel_t *channel) {
 	if (channel == nullptr) {
-
 		// 开启时钟
 #if defined(OPENTENS_USE_STM32_LIBOPENCM3)
+		rcc_periph_clock_enable(RCC_GPIOA);
 		rcc_periph_clock_enable(RCC_GPIOB);
 		rcc_periph_clock_enable(RCC_GPIOC);
 		rcc_periph_clock_enable(RCC_TIM3);
 		__asm__ volatile("dsb");
 #elif defined(OPENTENS_USE_STM32_CMSIS)
-		SET_BIT(RCC->APB2ENR, RCC_APB2ENR_IOPBEN);
-		SET_BIT(RCC->APB2ENR, RCC_APB2ENR_IOPCEN);
+		SET_BIT(RCC->APB2ENR, RCC_APB2ENR_IOPAEN | RCC_APB2ENR_IOPBEN | RCC_APB2ENR_IOPCEN);
 		SET_BIT(RCC->APB1ENR, RCC_APB1ENR_TIM3EN);
 		while (READ_BIT(RCC->APB1ENR, RCC_APB1ENR_TIM3EN) == 0) {}
 #endif
 		// LED
-#if defined(OPENTENS_USE_STM32_CUBE_LL)
+#if defined(OPENTENS_USE_ESP32_IDF)
+		gpio_config_t led_conf = {};
+		led_conf.pin_bit_mask = (1ULL << LED_PIN);
+		led_conf.mode = GPIO_MODE_OUTPUT;
+		ESP_ERROR_CHECK(gpio_config(&led_conf));
+		gpio_set_level(LED_PIN, 1);
+#elif defined(OPENTENS_USE_ESP32_ARDUINO)
+		pinMode(LED_PIN, OUTPUT);
+		digitalWrite(LED_PIN, HIGH);
+#elif defined(OPENTENS_USE_STM32_CUBE_LL)
 		// stm32_cube_ll.cpp MX_GPIO_Init() 已经处理
 #elif defined(OPENTENS_USE_STM32_LIBOPENCM3)
 		gpio_set(LED_PIN.port, LED_PIN.mask);
@@ -237,13 +631,10 @@ void setupGPIO(Channel_t *channel) {
 		// LED PC13 位于CRH，偏移20，CNF=00, MODE=10，2MHz通用推挽输出
 		WRITE_REG(LED_PIN.port->BSRR, LED_PIN.mask);
 		stm32PinMode(LED_PIN.port, LED_PIN.mask, 0b00, 0b10);
-#elif defined(OPENTENS_USE_ESP32_IDF)
-		gpio_config_t led_conf = {};
-		led_conf.pin_bit_mask = (1ULL << LED_PIN);
-		led_conf.mode = GPIO_MODE_OUTPUT;
-		ESP_ERROR_CHECK(gpio_config(&led_conf));
-		gpio_set_level(LED_PIN, 1);
-#else
+#elif defined(OPENTENS_USE_STM32_CHIBIOS)
+		palSetPort(LED_PIN.port, LED_PIN.mask);
+		palSetGroupMode(LED_PIN.port, LED_PIN.mask, 0, PAL_MODE_OUTPUT_PUSHPULL);
+#elif defined(OPENTENS_USE_STM32_ARDUINO)
 		pinMode(LED_PIN, OUTPUT);
 		digitalWrite(LED_PIN, HIGH);
 #endif
@@ -256,6 +647,10 @@ void setupGPIO(Channel_t *channel) {
 		ledc_timer.freq_hz = BOOST_PWM_FREQ;
 		ledc_timer.clk_cfg = LEDC_AUTO_CLK;
 		ESP_ERROR_CHECK(ledc_timer_config(&ledc_timer));
+#elif defined(OPENTENS_USE_ESP32_ARDUINO)
+		// 不需要
+#elif defined(OPENTENS_USE_STM32_CUBE_LL)
+		// stm32_cubemx.cpp MX_TIM3_Init() 已经处理
 #elif defined(OPENTENS_USE_STM32_LIBOPENCM3)
 		// TIM3
 		rcc_periph_reset_pulse(RST_TIM3);
@@ -267,40 +662,14 @@ void setupGPIO(Channel_t *channel) {
 		SET_BIT(RCC->APB1RSTR, RCC_APB1RSTR_TIM3RST);
 		CLEAR_BIT(RCC->APB1RSTR, RCC_APB1RSTR_TIM3RST);
 		CLEAR_BIT(TIM3->CR1, (TIM_CR1_CKD | TIM_CR1_CMS | TIM_CR1_DIR));
-		WRITE_REG(TIM3->PSC, 19); // 72MHz ÷ (19 + 1) = 3.6MHz
-		WRITE_REG(TIM3->ARR, 143); // 3.6MHz ÷ (143 + 1) = 25kHz
+		WRITE_REG(TIM3->PSC, 19);
+		WRITE_REG(TIM3->ARR, 143);
+#elif defined(OPENTENS_USE_STM32_CHIBIOS)
+		pwmStart(&PWMD3, &pwm_config);
 #endif
 	} else {
 		// H桥 GPIO
-#if defined(OPENTENS_USE_STM32_ARDUINO)
-		pinMode(IN1_A_PIN.pin, OUTPUT);
-		digitalWrite(IN1_A_PIN.pin, LOW);
-		pinMode(IN2_A_PIN.pin, OUTPUT);
-		digitalWrite(IN2_A_PIN.pin, LOW);
-#elif defined(OPENTENS_USE_STM32_CUBE_LL)
-		// stm32_cube_ll.cpp MX_GPIO_Init() 已经处理
-#elif defined(OPENTENS_USE_STM32_LIBOPENCM3)
-		if (channel->pin_in1.port == channel->pin_in2.port) {
-			gpio_clear(channel->pin_in1.port, channel->pin_in1.mask | channel->pin_in2.mask);
-		} else {
-			gpio_clear(channel->pin_in1.port, channel->pin_in1.mask);
-			gpio_clear(channel->pin_in2.port, channel->pin_in2.mask);
-		}
-		gpio_set_mode(channel->pin_in1.port, GPIO_MODE_OUTPUT_50_MHZ, GPIO_CNF_OUTPUT_PUSHPULL, channel->pin_in1.mask);
-		gpio_set_mode(channel->pin_in2.port, GPIO_MODE_OUTPUT_50_MHZ, GPIO_CNF_OUTPUT_PUSHPULL, channel->pin_in2.mask);
-#elif defined(OPENTENS_USE_STM32_CMSIS)
-		// 2个pin同时清0
-		if (channel->pin_in1.port == channel->pin_in2.port) {
-			WRITE_REG(channel->pin_in1.port->BRR, channel->pin_in1.mask | channel->pin_in2.mask);
-		} else {
-			WRITE_REG(channel->pin_in1.port->BRR, channel->pin_in1.mask);
-			WRITE_REG(channel->pin_in2.port->BRR, channel->pin_in2.mask);
-		}
-		// PB1（IN1_A）位于CRL，偏移4，CNF=00, MODE=11，50MHz通用推挽输出
-		stm32PinMode(channel->pin_in1.port, channel->pin_in1.mask, 0b00, 0b11);
-		// PB10（IN2_A）位于CRH，偏移8，CNF=00, MODE=11，50MHz通用推挽输出
-		stm32PinMode(channel->pin_in2.port, channel->pin_in2.mask, 0b00, 0b11);
-#elif defined(OPENTENS_USE_ESP32_IDF)
+#if defined(OPENTENS_USE_ESP32_IDF)
 		gpio_config_t io_conf = {};
 		io_conf.pin_bit_mask = (1ULL << channel->pin_in1) | (1ULL << channel->pin_in2);
 		io_conf.mode         = GPIO_MODE_OUTPUT;
@@ -310,17 +679,47 @@ void setupGPIO(Channel_t *channel) {
 		ESP_ERROR_CHECK(gpio_config(&io_conf));
 		gpio_set_level(channel->pin_in1, 0);
 		gpio_set_level(channel->pin_in2, 0);
-#else
+#elif defined(OPENTENS_USE_ESP32_ARDUINO)
 		pinMode(channel->pin_in1, OUTPUT);
 		digitalWrite(channel->pin_in1, LOW);
 		pinMode(channel->pin_in2, OUTPUT);
 		digitalWrite(channel->pin_in2, LOW);
+#elif defined(OPENTENS_USE_STM32_CUBE_LL)
+		// stm32_cube_ll.cpp MX_GPIO_Init() 已经处理
+#elif defined(OPENTENS_USE_STM32_LIBOPENCM3)
+		// 2个pin同时清0
+		if (channel->pin_in1.port == channel->pin_in2.port) {
+			gpio_clear(channel->pin_in1.port, channel->pin_in1.mask | channel->pin_in2.mask);
+		} else {
+			gpio_clear(channel->pin_in1.port, channel->pin_in1.mask);
+			gpio_clear(channel->pin_in2.port, channel->pin_in2.mask);
+		}
+		gpio_set_mode(channel->pin_in1.port, GPIO_MODE_OUTPUT_50_MHZ, GPIO_CNF_OUTPUT_PUSHPULL, channel->pin_in1.mask);
+		gpio_set_mode(channel->pin_in2.port, GPIO_MODE_OUTPUT_50_MHZ, GPIO_CNF_OUTPUT_PUSHPULL, channel->pin_in2.mask);
+#elif defined(OPENTENS_USE_STM32_CMSIS)
+		if (channel->pin_in1.port == channel->pin_in2.port) {
+			WRITE_REG(channel->pin_in1.port->BRR, channel->pin_in1.mask | channel->pin_in2.mask);
+		} else {
+			WRITE_REG(channel->pin_in1.port->BRR, channel->pin_in1.mask);
+			WRITE_REG(channel->pin_in2.port->BRR, channel->pin_in2.mask);
+		}
+		// IN1_A: PB10, 50MHz push-pull output
+		stm32PinMode(channel->pin_in1.port, channel->pin_in1.mask, 0b00, 0b11);
+		// IN2_A: PB11, 50MHz push-pull output
+		stm32PinMode(channel->pin_in2.port, channel->pin_in2.mask, 0b00, 0b11);
+#elif defined(OPENTENS_USE_STM32_CHIBIOS)
+		palClearPort(channel->pin_in1.port, channel->pin_in1.mask);
+		palClearPort(channel->pin_in2.port, channel->pin_in2.mask);
+		palSetGroupMode(channel->pin_in1.port, channel->pin_in1.mask, 0, PAL_MODE_OUTPUT_PUSHPULL);
+		palSetGroupMode(channel->pin_in2.port, channel->pin_in2.mask, 0, PAL_MODE_OUTPUT_PUSHPULL);
+#elif defined(OPENTENS_USE_STM32_ARDUINO)
+		pinMode(channel->pin_in1.pin, OUTPUT);
+		digitalWrite(channel->pin_in1.pin, LOW);
+		pinMode(channel->pin_in2.pin, OUTPUT);
+		digitalWrite(channel->pin_in2.pin, LOW);
 #endif
-		// boost PWM
-#if defined(OPENTENS_USE_ESP32_ARDUINO)
-		ledcAttachChannel(channel->pin_boost, BOOST_PWM_FREQ, BOOST_PWM_RESOLUTION, channel->ledc_boost);
-		ledcWriteChannel(channel->ledc_boost, 0);
-#elif defined(OPENTENS_USE_ESP32_IDF)
+		// boost PWM GPIO
+#if defined(OPENTENS_USE_ESP32_IDF)
 		ledc_channel_config_t ledc_channel = {};
 		ledc_channel.gpio_num   = channel->pin_boost;
 		ledc_channel.speed_mode = LEDC_LOW_SPEED_MODE;
@@ -329,42 +728,71 @@ void setupGPIO(Channel_t *channel) {
 		ledc_channel.duty       = 0;
 		ledc_channel.hpoint     = 0;
 		ESP_ERROR_CHECK(ledc_channel_config(&ledc_channel));
-#elif defined(OPENTENS_USE_STM32_ARDUINO)
-		pinMode(BOOST_A_PIN, OUTPUT);
-		analogWriteFrequency(BOOST_PWM_FREQ);
-		analogWriteResolution(BOOST_PWM_RESOLUTION);
-		analogWrite(BOOST_A_PIN, 0);
+#elif defined(OPENTENS_USE_ESP32_ARDUINO)
+		ledcAttachChannel(channel->pin_boost, BOOST_PWM_FREQ, BOOST_PWM_RESOLUTION, channel->ledc_boost);
+		ledcWriteChannel(channel->ledc_boost, 0);
 #elif defined(OPENTENS_USE_STM32_CUBE_LL)
-		// stm32_cube_ll.cpp MX_GPIO_Init() 已经处理
+		LL_TIM_CC_EnableChannel(TIM3, channel->ledc_boost);
+		LL_TIM_EnableCounter(TIM3);
 #elif defined(OPENTENS_USE_STM32_LIBOPENCM3)
-		// PWM PB0 引脚的默认复用功能就是 TIM3_CH3
-		timer_set_oc_value(TIM3, TIM_OC3, 0); // 占空比 0
-		timer_set_oc_mode(TIM3, TIM_OC3, TIM_OCM_PWM1);
-		timer_enable_oc_preload(TIM3, TIM_OC3);
+		// PWM: A = PB1 / TIM3_CH4, B = PA6 / TIM3_CH1
+		// 占空比 0
+		timer_set_oc_value(TIM3, channel->ledc_boost, 0);
+		timer_set_oc_mode(TIM3, channel->ledc_boost, TIM_OCM_PWM1);
+		timer_enable_oc_preload(TIM3, channel->ledc_boost);
 		// 50MHz复用推挽输出
-		gpio_set_mode(BOOST_A_PIN.port, GPIO_MODE_OUTPUT_50_MHZ, GPIO_CNF_OUTPUT_ALTFN_PUSHPULL, BOOST_A_PIN.mask);
-		timer_enable_oc_output(TIM3, TIM_OC3);
+		gpio_set_mode(channel->pin_boost.port, GPIO_MODE_OUTPUT_50_MHZ, GPIO_CNF_OUTPUT_ALTFN_PUSHPULL, channel->pin_boost.mask);
+		timer_enable_oc_output(TIM3, channel->ledc_boost);
 		timer_enable_break_main_output(TIM3);
 		timer_enable_counter(TIM3);
 #elif defined(OPENTENS_USE_STM32_CMSIS)
-		// PWM PB0 引脚的默认复用功能就是 TIM3_CH3
-		WRITE_REG(TIM3->CCR3, 0); // 占空比 0
-		MODIFY_REG(TIM3->CCMR2,
-			TIM_CCMR2_OC3M | TIM_CCMR2_CC3S,
-			TIM_CCMR2_OC3M_2 | TIM_CCMR2_OC3M_1 | TIM_CCMR2_OC3PE);
-		// PB0（boost PWM）位于CRL，偏移0，CNF=10, MODE=11，50MHz复用推挽输出
-		stm32PinMode(BOOST_A_PIN.port, BOOST_A_PIN.mask, 0b10, 0b11);
+		// PWM: A = PB1 / TIM3_CH4, B = PA6 / TIM3_CH1
+		// 占空比 0
+		if (channel->ledc_boost == 1) {
+			WRITE_REG(TIM3->CCR1, 0);
+			MODIFY_REG(TIM3->CCMR1, TIM_CCMR1_CC1S | TIM_CCMR1_OC1M,
+				TIM_CCMR1_OC1M_2 | TIM_CCMR1_OC1M_1 | TIM_CCMR1_OC1PE);
+		} else if (channel->ledc_boost == 2) {
+			WRITE_REG(TIM3->CCR2, 0);
+			MODIFY_REG(TIM3->CCMR1, TIM_CCMR1_CC2S | TIM_CCMR1_OC2M,
+				TIM_CCMR1_OC2M_2 | TIM_CCMR1_OC2M_1 | TIM_CCMR1_OC2PE);
+		} else if (channel->ledc_boost == 3) {
+			WRITE_REG(TIM3->CCR3, 0);
+			MODIFY_REG(TIM3->CCMR2, TIM_CCMR2_CC3S | TIM_CCMR2_OC3M,
+				TIM_CCMR2_OC3M_2 | TIM_CCMR2_OC3M_1 | TIM_CCMR2_OC3PE);
+		} else if (channel->ledc_boost == 4) {
+			WRITE_REG(TIM3->CCR4, 0);
+			MODIFY_REG(TIM3->CCMR2, TIM_CCMR2_CC4S | TIM_CCMR2_OC4M,
+				TIM_CCMR2_OC4M_2 | TIM_CCMR2_OC4M_1 | TIM_CCMR2_OC4PE);
+		}
+		// Boost PWM: CNF=10, MODE=11
+		stm32PinMode(channel->pin_boost.port, channel->pin_boost.mask, 0b10, 0b11);
 		// 开启通道输出并使能高级定时器主输出
-		SET_BIT(TIM3->CCER, TIM_CCER_CC3E);
+		if (channel->ledc_boost == 1) {
+			SET_BIT(TIM3->CCER, TIM_CCER_CC1E);
+		} else if (channel->ledc_boost == 2) {
+			SET_BIT(TIM3->CCER, TIM_CCER_CC2E);
+		} else if (channel->ledc_boost == 3) {
+			SET_BIT(TIM3->CCER, TIM_CCER_CC3E);
+		} else if (channel->ledc_boost == 4) {
+			SET_BIT(TIM3->CCER, TIM_CCER_CC4E);
+		}
 		SET_BIT(TIM3->BDTR, TIM_BDTR_MOE);
 		// 启动定时器
 		SET_BIT(TIM3->CR1, TIM_CR1_CEN);
+#elif defined(OPENTENS_USE_STM32_CHIBIOS)
+		pwmEnableChannel(&PWMD3, channel->ledc_boost - 1U, 0);
+		palSetGroupMode(channel->pin_boost.port, channel->pin_boost.mask, 0,
+			PAL_MODE_STM32_ALTERNATE_PUSHPULL);
+#elif defined(OPENTENS_USE_STM32_ARDUINO)
+		analogWriteFrequency(BOOST_PWM_FREQ);
+		analogWriteResolution(BOOST_PWM_RESOLUTION);
+		pinMode(channel->pin_boost, OUTPUT);
+		analogWrite(channel->pin_boost, 0);
 #endif
 	}
 }
 
-
-// 硬件定时器
 #if defined(OPENTENS_USE_ESP32_IDF)
 static bool IRAM_ATTR gptimer_isr_trampoline(gptimer_handle_t timer,
 	const gptimer_alarm_event_data_t *edata, void *user_ctx) {
@@ -376,33 +804,28 @@ static bool IRAM_ATTR gptimer_isr_trampoline(gptimer_handle_t timer,
 	}
 	return false;
 }
-#elif defined(OPENTENS_USE_STM32_ARDUINO)
-static HardwareTimer tim2_instance(TIM2);
 #endif
 
 void setupTimer(Channel_t *channel, void (*userFunc)(void)) {
-#if defined(OPENTENS_USE_ESP32_ARDUINO)
-	channel->timer = timerBegin(1000000);
-	if (channel->timer != nullptr) {
-		timerAttachInterrupt(channel->timer, userFunc);
-	}
-#elif defined(OPENTENS_USE_ESP32_IDF)
+#if defined(OPENTENS_USE_ESP32_IDF)
 	gptimer_config_t timer_config = {};
 	timer_config.clk_src       = GPTIMER_CLK_SRC_DEFAULT;
 	timer_config.direction     = GPTIMER_COUNT_UP;
 	timer_config.resolution_hz = 1000000; // 1MHz, 1 tick = 1us
+	timer_config.intr_priority = 1;
 	ESP_ERROR_CHECK(gptimer_new_timer(&timer_config, &channel->timer));
 
 	gptimer_event_callbacks_t cbs = {};
 	cbs.on_alarm = gptimer_isr_trampoline;
 	ESP_ERROR_CHECK(gptimer_register_event_callbacks(channel->timer, &cbs, reinterpret_cast<void *>(userFunc)));
 	ESP_ERROR_CHECK(gptimer_enable(channel->timer));
-#elif defined(OPENTENS_USE_STM32_ARDUINO)
-	channel->timer = &tim2_instance;
-	channel->timer->attachInterrupt(userFunc);
-	channel->timer->setInterruptPriority(3, 0);
+#elif defined(OPENTENS_USE_ESP32_ARDUINO)
+	channel->timer = timerBegin(1000000);
+	if (channel->timer != nullptr) {
+		timerAttachInterrupt(channel->timer, userFunc);
+	}
 #elif defined(OPENTENS_USE_STM32_CUBE_LL)
-	// MX_TIM2_Init() 处理
+	// MX_TIM2_Init() 已经处理
 	static_cast<void>(channel);
 	static_cast<void>(userFunc);
 #elif defined(OPENTENS_USE_STM32_LIBOPENCM3)
@@ -430,339 +853,121 @@ void setupTimer(Channel_t *channel, void (*userFunc)(void)) {
 	NVIC_EnableIRQ(TIM2_IRQn);
 	static_cast<void>(channel);
 	static_cast<void>(userFunc);
-#endif
-}
-
-static inline void IRAM_ATTR setTimerPeriod(Channel_t *channel, uint64_t period_us) {
-#if defined(OPENTENS_USE_ESP32_ARDUINO)
-	timerWrite(channel->timer, 0);
-	timerAlarm(channel->timer, period_us, true, 0);
-#elif defined(OPENTENS_USE_ESP32_IDF)
-	gptimer_alarm_config_t alarm_cfg = {};
-	alarm_cfg.alarm_count = period_us;
-	alarm_cfg.reload_count = 0;
-	alarm_cfg.flags.auto_reload_on_alarm = true;
-	gptimer_set_raw_count(channel->timer, 0);
-	gptimer_set_alarm_action(channel->timer, &alarm_cfg);
+#elif defined(OPENTENS_USE_STM32_CHIBIOS)
+	channel->timer = &GPTD2;
+	channel->timer_config = {1000000U, onTimerChA, 0, 0};
+	// GPT 保留配置指针，通道实例中的配置在整个运行期间有效。
+	if (gptStart(channel->timer, &channel->timer_config) != MSG_OK) {
+		osalSysHalt("GPT configuration failed");
+	}
+	static_cast<void>(userFunc);
 #elif defined(OPENTENS_USE_STM32_ARDUINO)
-	channel->timer->setOverflow(static_cast<uint32_t>(period_us), MICROSEC_FORMAT);
-	channel->timer->refresh(); // 立即加载 PSC/ARR，并重新开始计时
-	__DSB();
-	LL_TIM_ClearFlag_UPDATE(TIM2); // 清除 refresh() 产生的 UIF
-#elif defined(OPENTENS_USE_STM32_CUBE_LL) || defined(OPENTENS_USE_STM32_LIBOPENCM3) || defined(OPENTENS_USE_STM32_CMSIS)
-	if (period_us > 65535ULL) {
-		// 大休眠：PSC = 35999 (每步 500us = 0.5ms)，最大支持 32.7 秒
-#if defined(OPENTENS_USE_STM32_CUBE_LL)
-		LL_TIM_SetPrescaler(TIM2, 36000 - 1);
-#elif defined(OPENTENS_USE_STM32_LIBOPENCM3)
-		timer_set_prescaler(TIM2, 36000 - 1);
-#elif defined(OPENTENS_USE_STM32_CMSIS)
-		WRITE_REG(TIM2->PSC, 36000 - 1);
-#endif
-		const uint32_t ticks = static_cast<uint32_t>(period_us / 500ULL);
-		const uint32_t reload = (ticks > 0) ? (ticks - 1UL) : 0;
-#if defined(OPENTENS_USE_STM32_CUBE_LL)
-		LL_TIM_SetAutoReload(TIM2, reload);
-#elif defined(OPENTENS_USE_STM32_LIBOPENCM3)
-		timer_set_period(TIM2, reload);
-#elif defined(OPENTENS_USE_STM32_CMSIS)
-		WRITE_REG(TIM2->ARR, reload);
-#endif
-	} else {
-		// 常规脉冲微秒档：PSC = 71 (每步 1us)，最大支持 65.535ms
-		const uint32_t reload = (period_us > 0) ? (static_cast<uint32_t>(period_us) - 1UL) : 0;
-#if defined(OPENTENS_USE_STM32_CUBE_LL)
-		LL_TIM_SetPrescaler(TIM2, 72 - 1);
-		LL_TIM_SetAutoReload(TIM2, reload);
-#elif defined(OPENTENS_USE_STM32_LIBOPENCM3)
-		timer_set_prescaler(TIM2, 72 - 1);
-		timer_set_period(TIM2, reload);
-#elif defined(OPENTENS_USE_STM32_CMSIS)
-		WRITE_REG(TIM2->PSC, 72 - 1);
-		WRITE_REG(TIM2->ARR, reload);
-#endif
-	}
-	// 触发软件更新事件 (UG)，让新的 PSC 和 ARR 立即加载进硬件影子寄存器并清零计数器 CNT
-	// 注意：UG 事件会置位 UIF 中断标志，必须在紧接着的一行立刻 ClearFlag，防止误触发中断！
-#if defined(OPENTENS_USE_STM32_CUBE_LL)
-	LL_TIM_GenerateEvent_UPDATE(TIM2);
-	__DSB();
-	LL_TIM_ClearFlag_UPDATE(TIM2);
-#elif defined(OPENTENS_USE_STM32_LIBOPENCM3)
-	timer_generate_event(TIM2, TIM_EGR_UG);
-	__asm__ volatile("dsb");
-	timer_clear_flag(TIM2, TIM_SR_UIF);
-#elif defined(OPENTENS_USE_STM32_CMSIS)
-	WRITE_REG(TIM2->EGR, TIM_EGR_UG);
-	__DSB();
-	WRITE_REG(TIM2->SR, ~TIM_SR_UIF);
-#endif
-	static_cast<void>(channel);
+	channel->timer = &tim2_instance;
+	channel->timer->attachInterrupt(userFunc);
+	channel->timer->setInterruptPriority(3, 0);
 #endif
 }
 
-static void IRAM_ATTR handleTimer(Channel_t *channel) {
-	ENTER_CRITICAL_LOCK(channel->timer_mux);
 
-	if (!channel->running) {
-		updatePinBridge(channel, false, false);
-		updatePinBoost(channel, false);
-		EXIT_CRITICAL_LOCK(channel->timer_mux);
-		return;
-	}
-
-	switch (channel->pulse_phase) {
-		case PHASE_SLEEP_END:
-			updatePinBoost(channel, true);
-			[[fallthrough]];
-
-		case PHASE_POS_PULSE:
-			if (channel->pos_pulse_width_us > 0) {
-				updatePinBridge(channel, true, false);
-				channel->pulse_phase = PHASE_INTER_GAP;
-				setTimerPeriod(channel, channel->pos_pulse_width_us);
-				break;
-			}
-			[[fallthrough]];
-
-		case PHASE_INTER_GAP:
-			updatePinBridge(channel, false, false);
-			if (channel->neg_pulse_width_us > 0) {
-				channel->pulse_phase = PHASE_NEG_PULSE;
-			} else {
-				channel->pulse_phase = PHASE_REST_CYCLE;
-			}
-			setTimerPeriod(channel, inter_gap_width_us);
-			break;
-
-		case PHASE_NEG_PULSE:
-			if (channel->neg_pulse_width_us > 0) {
-				updatePinBridge(channel, false, true);
-				channel->pulse_phase = PHASE_REST_CYCLE;
-				setTimerPeriod(channel, channel->neg_pulse_width_us);
-				break;
-			}
-			[[fallthrough]];
-
-		case PHASE_REST_CYCLE:
-			updatePinBridge(channel, false, false);
-
-			{
-				const bool is_round_finished = updatePulseCounter(channel);
-				if (is_round_finished && (channel->waveform.pulse_section_pause_time > 0)) {
-					channel->pulse_phase = PHASE_SLEEP_START;
-				} else {
-					channel->pulse_phase = PHASE_POS_PULSE;
-				}
-
-				const uint64_t total_cycle_us = static_cast<uint64_t>(channel->pulse_period_ms) * 1000ULL;
-				const uint64_t active_h_bridge_us = static_cast<uint64_t>(channel->pos_pulse_width_us)
-					+ static_cast<uint64_t>(inter_gap_width_us) + static_cast<uint64_t>(channel->neg_pulse_width_us);
-
-				uint64_t remaining_us = static_cast<uint64_t>(min_rest_cycle_us);
-				if (total_cycle_us > active_h_bridge_us + min_rest_cycle_us) {
-					remaining_us = total_cycle_us - active_h_bridge_us;
-				}
-				updatePulsePeriod(channel);
-				setTimerPeriod(channel, remaining_us);
-			}
-			break;
-
-		case PHASE_SLEEP_START:
-			channel->pulse_phase = PHASE_SLEEP_END;
-			updatePinBoost(channel, false);
-			{
-				const uint64_t sleep_us = static_cast<uint64_t>(
-					channel->waveform.pulse_section_pause_time) * 100000ULL;
-				setTimerPeriod(channel, sleep_us);
-			}
-			break;
-
-		default:
-			break;
-	}
-
-	EXIT_CRITICAL_LOCK(channel->timer_mux);
-}
-
-
-// 实例化通道A
-Channel_t channelA = {
-#if defined(OPENTENS_USE_ESP32_ARDUINO) || defined(OPENTENS_USE_ESP32_IDF) || defined(OPENTENS_USE_STM32_ARDUINO)
-	.timer = nullptr,
-#endif
-#if defined(OPENTENS_USE_ESP32_ARDUINO) || defined(OPENTENS_USE_ESP32_IDF)
-	.timer_mux = portMUX_INITIALIZER_UNLOCKED,
-#endif
-	.waveform = {},
-	.section_elapsed_ms = 0,
-	.pulse_period_ms = 0,
-	.pos_pulse_width_us = 0,
-	.neg_pulse_width_us = 0,
-	.global_intensity = 10,
-	.section_index = 0,
-	.pulse_phase = PHASE_POS_PULSE,
-	.running = false,
-#if defined(OPENTENS_USE_ESP32_ARDUINO) || defined(OPENTENS_USE_ESP32_IDF)
-	.pin_boost = BOOST_A_PIN,
-	.ledc_boost = LEDC_CHANNEL_0,
-#endif
-	.pin_in1 = IN1_A_PIN,
-	.pin_in2 = IN2_A_PIN,
-#if defined(OPENTENS_USE_ESP32_ARDUINO) || defined(OPENTENS_USE_ESP32_IDF)
-	.raw_waveform = "",
-	.mirror = nullptr,
-#endif
-};
-
-// 通道A 定时器中断入口
-#if defined(OPENTENS_USE_ESP32_ARDUINO) || defined(OPENTENS_USE_ESP32_IDF) || defined(OPENTENS_USE_STM32_ARDUINO)
-static void IRAM_ATTR onTimerChA() {
-	handleTimer(&channelA);
-}
-#elif defined(OPENTENS_USE_STM32_CUBE_LL)
-extern "C" void TIM2_IRQHandler(void) {
-	if (LL_TIM_IsActiveFlag_UPDATE(TIM2) != 0) {
-		LL_TIM_ClearFlag_UPDATE(TIM2);
-		handleTimer(&channelA);
-	}
-}
-#elif defined(OPENTENS_USE_STM32_LIBOPENCM3)
-extern "C" void tim2_isr(void) {
-	if (timer_get_flag(TIM2, TIM_SR_UIF)) {
-		timer_clear_flag(TIM2, TIM_SR_UIF);
-		handleTimer(&channelA);
-	}
-}
-#elif defined(OPENTENS_USE_STM32_CMSIS)
-extern "C" void TIM2_IRQHandler(void) {
-	if (READ_BIT(TIM2->SR, TIM_SR_UIF) != 0) {
-		WRITE_REG(TIM2->SR, ~TIM_SR_UIF);
-		handleTimer(&channelA);
-	}
-}
-#endif
-
-
-#if defined(OPENTENS_USE_ESP32_ARDUINO) || defined(OPENTENS_USE_ESP32_IDF)
-// 实例化通道B
-Channel_t channelB = {
-	.timer = nullptr,
-	.timer_mux = portMUX_INITIALIZER_UNLOCKED,
-	.waveform = {},
-	.section_elapsed_ms = 0,
-	.pulse_period_ms = 0,
-	.pos_pulse_width_us = 0,
-	.neg_pulse_width_us = 0,
-	.global_intensity = 10,
-	.section_index = 0,
-	.pulse_phase = PHASE_POS_PULSE,
-	.running = false,
-	.pin_boost = BOOST_B_PIN,
-	.ledc_boost = LEDC_CHANNEL_1,
-	.pin_in1 = IN1_B_PIN,
-	.pin_in2 = IN2_B_PIN,
-	.raw_waveform = "",
-	.mirror = nullptr,
-};
-
-// 通道B 定时器中断入口
-static void IRAM_ATTR onTimerChB() {
-	handleTimer(&channelB);
-}
-
-void handleMirror(bool enable) {
-	if (channelA.timer == nullptr) {
-		return;
-	}
-	handleStop(&channelA);
-	handleStop(&channelB);
-	if (enable) {
-		if (channelB.timer != nullptr) {
-#if defined(OPENTENS_USE_ESP32_ARDUINO)
-			timerEnd(channelB.timer);
-#elif defined(OPENTENS_USE_ESP32_IDF)
-			ESP_ERROR_CHECK(gptimer_disable(channelB.timer));
-			ESP_ERROR_CHECK(gptimer_del_timer(channelB.timer));
-#endif
-			channelB.timer = nullptr;
-		}
-		channelA.mirror = &channelB;
-	} else {
-		channelA.mirror = nullptr;
-		if (channelB.timer == nullptr) {
-			setupTimer(&channelB, &onTimerChB);
-		}
-	}
-}
-
+#if defined(OPENTENS_USE_ESP32_IDF) || defined(OPENTENS_USE_ESP32_ARDUINO)
 Channel_t *getChannelByKey(const char *key_id) {
 	if (key_id == nullptr) {
 		return nullptr;
 	}
 	if (strcmp(key_id, "A") == 0 || strcmp(key_id, "a") == 0) {
-		return &channelA;
+		return &channel_A;
 	}
 	if (strcmp(key_id, "B") == 0 || strcmp(key_id, "b") == 0) {
-		return &channelB;
+		return &channel_B;
 	}
 	return nullptr;
 }
 #endif
 
 
-static inline bool isChannelTimerReady(const Channel_t *channel) {
-	if (channel == nullptr) {
+// 通道独立启停控制
+bool handleStart(Channel_t *channel,
+#if defined(OPENTENS_USE_ESP32_IDF) || defined(OPENTENS_USE_ESP32_ARDUINO)
+	const char
+#else
+	const Waveform_t
+#endif
+	*input_waveform) {
+	// 通道未停止，不允许启动新波形，避免错误输入导致struct解析中断而损坏
+	if (channel == nullptr || channel->running) {
 		return false;
 	}
-#if defined(OPENTENS_USE_ESP32_ARDUINO) || defined(OPENTENS_USE_ESP32_IDF) || defined(OPENTENS_USE_STM32_ARDUINO)
-	return (channel->timer != nullptr);
-#elif defined(OPENTENS_USE_STM32_CUBE_LL) || defined(OPENTENS_USE_STM32_CMSIS)
-	return NVIC_GetEnableIRQ(TIM2_IRQn) != 0;
-#elif defined(OPENTENS_USE_STM32_LIBOPENCM3)
-	return nvic_get_irq_enabled(NVIC_TIM2_IRQ) != 0;
+#if defined(OPENTENS_USE_ESP32_IDF) || defined(OPENTENS_USE_ESP32_ARDUINO)
+	const Waveform_t *waveform;
+	if (channel->random) {
+		waveform = randomizeWaveform();
+		if (waveform == nullptr) {
+			return false;
+		}
+	} else {
+		if (!parseWaveform(&waveform_X, input_waveform)) {
+			return false;
+		}
+		waveform = &waveform_X;
+	}
+	channel->raw_waveform = channel->random ? "" : input_waveform;
+#else
+	if (channel == &channel_B) {
+		// 通道B不允许独立启动，必须由通道A镜像控制
+		return false;
+	}
+	const Waveform_t *waveform = channel->random ? randomizeWaveform() : input_waveform;
+	if (waveform == nullptr) {
+		return false;
+	}
 #endif
+	ENTER_CRITICAL_NORMAL(channel->timer_mutex);
+	updateChannelWaveform(channel, waveform);
+	EXIT_CRITICAL_NORMAL(channel->timer_mutex);
+	if (!handleResume(channel)) {
+		return false;
+	}
 	return true;
 }
 
-// 通道独立启停控制
-bool handleStart(Channel_t *channel, const char *input_waveform) {
-	if (!isChannelTimerReady(channel)) {
+bool handleResume(Channel_t *channel) {
+	if (channel == nullptr) {
 		return false;
 	}
-	// 通道未停止，不允许启动新波形，避免错误输入导致struct解析中断而损坏
-	if (channel->running) {
+#if defined(OPENTENS_USE_ESP32_IDF) || defined(OPENTENS_USE_ESP32_ARDUINO) || defined(OPENTENS_USE_STM32_CHIBIOS) || defined(OPENTENS_USE_STM32_ARDUINO)
+	if (channel->timer == nullptr) {
 		return false;
 	}
-#if defined(OPENTENS_USE_ESP32_ARDUINO) || defined(OPENTENS_USE_ESP32_IDF)
-	if (!parseWaveform(&channel->waveform, input_waveform)) {
-		return false;
-	}
-	channel->raw_waveform = input_waveform;
-#else
-	static_cast<void>(input_waveform);
 #endif
-	if (channel->waveform.section_count == 0) {
+#if defined(OPENTENS_USE_ESP32_IDF) || defined(OPENTENS_USE_ESP32_ARDUINO)
+#else
+	if (channel == &channel_B) {
+		// 通道B不允许独立启动，必须由通道A镜像控制
+		return false;
+	}
+#endif
+	if (channel->waveform == nullptr || channel->waveform->section_count == 0) {
 		return false;
 	}
 
-	ENTER_CRITICAL_NORMAL(channel->timer_mux);
-	channel->section_index = 0;
-	channel->section_elapsed_ms = 0;
+	ENTER_CRITICAL_NORMAL(channel->timer_mutex);
+	// handleMirror 后从一个完整脉冲重新开始
+	channel->waveform_round = 0;
 	channel->pulse_phase = PHASE_POS_PULSE;
 	updatePulsePeriod(channel);
 	// boost PWM
 	channel->running = true;
 	updatePinBoost(channel, true);
+	if (channel->mirror != nullptr) {
+		channel->mirror->running = true;
+		updatePinBoost(channel->mirror, true);
+	}
 	// 硬件定时器
-	setTimerPeriod(channel, inter_gap_width_us);
-#if defined(OPENTENS_USE_ESP32_ARDUINO)
-	timerStart(channel->timer);
-#elif defined(OPENTENS_USE_ESP32_IDF)
+	updateTimerPeriod(channel, INTER_GAP_WIDTH_US);
+#if defined(OPENTENS_USE_ESP32_IDF)
 	gptimer_start(channel->timer);
-#elif defined(OPENTENS_USE_STM32_ARDUINO)
-	channel->timer->setCount(0);
-	channel->timer->resume();
+#elif defined(OPENTENS_USE_ESP32_ARDUINO)
+	timerStart(channel->timer);
 #elif defined(OPENTENS_USE_STM32_CUBE_LL)
 	LL_TIM_SetCounter(TIM2, 0);
 	LL_TIM_ClearFlag_UPDATE(TIM2);
@@ -778,8 +983,13 @@ bool handleStart(Channel_t *channel, const char *input_waveform) {
 	WRITE_REG(TIM2->SR, ~TIM_SR_UIF);
 	SET_BIT(TIM2->DIER, TIM_DIER_UIE);
 	SET_BIT(TIM2->CR1, TIM_CR1_CEN);
+#elif defined(OPENTENS_USE_STM32_CHIBIOS)
+	// updateTimerPeriod() already started the GPT one-shot under the OSAL lock.
+#elif defined(OPENTENS_USE_STM32_ARDUINO)
+	channel->timer->setCount(0);
+	channel->timer->resume();
 #endif
-	EXIT_CRITICAL_NORMAL(channel->timer_mux);
+	EXIT_CRITICAL_NORMAL(channel->timer_mutex);
 
 	return true;
 }
@@ -787,7 +997,9 @@ bool handleStart(Channel_t *channel, const char *input_waveform) {
 static inline void delayUs(uint32_t us) {
 #if defined(OPENTENS_USE_ESP32_IDF)
 	esp_rom_delay_us(us);
-#elif defined(OPENTENS_USE_STM32_CUBE_LL) || defined(OPENTENS_USE_STM32_LIBOPENCM3) || defined(OPENTENS_USE_STM32_CMSIS)
+#elif defined(OPENTENS_USE_ESP32_ARDUINO) || defined(OPENTENS_USE_STM32_ARDUINO)
+	delayMicroseconds(us);
+#elif defined(OPENTENS_USE_STM32_CUBE_LL) || defined(OPENTENS_USE_STM32_LIBOPENCM3) || defined(OPENTENS_USE_STM32_CMSIS) || defined(OPENTENS_USE_STM32_CHIBIOS)
 	if (us == 0) {
 		return;
 	}
@@ -802,25 +1014,33 @@ static inline void delayUs(uint32_t us) {
 		:
 		: "cc"
 	);
-#else
-	delayMicroseconds(us);
 #endif
 }
 
-void handleStop(Channel_t *channel) {
-	if (!isChannelTimerReady(channel)) {
-		return;
+bool handleStop(Channel_t *channel) {
+	if (channel == nullptr || !channel->running) {
+		return false;
 	}
-	if (!channel->running) {
-		return;
+#if defined(OPENTENS_USE_ESP32_IDF) || defined(OPENTENS_USE_ESP32_ARDUINO) || defined(OPENTENS_USE_STM32_CHIBIOS) || defined(OPENTENS_USE_STM32_ARDUINO)
+	if (channel->timer == nullptr) {
+		return false;
 	}
+#endif
+#if defined(OPENTENS_USE_ESP32_IDF) || defined(OPENTENS_USE_ESP32_ARDUINO)
+#else
+	if (channel == &channel_B) {
+		// 通道B不允许独立停止，必须由通道A镜像控制
+		return false;
+	}
+#endif
 
-	ENTER_CRITICAL_NORMAL(channel->timer_mux);
+	ENTER_CRITICAL_NORMAL(channel->timer_mutex);
 	channel->running = false;
+	if (channel->mirror != nullptr) {
+		channel->mirror->running = false;
+	}
 	// 关 STM32 硬件定时器
-#if defined(OPENTENS_USE_STM32_ARDUINO)
-	channel->timer->pause();
-#elif defined(OPENTENS_USE_STM32_CUBE_LL)
+#if defined(OPENTENS_USE_STM32_CUBE_LL)
 	LL_TIM_DisableCounter(TIM2);
 	LL_TIM_DisableIT_UPDATE(TIM2);
 #elif defined(OPENTENS_USE_STM32_LIBOPENCM3)
@@ -829,17 +1049,28 @@ void handleStop(Channel_t *channel) {
 #elif defined(OPENTENS_USE_STM32_CMSIS)
 	CLEAR_BIT(TIM2->CR1, TIM_CR1_CEN);
 	CLEAR_BIT(TIM2->DIER, TIM_DIER_UIE);
+#elif defined(OPENTENS_USE_STM32_CHIBIOS)
+	gptStopTimerI(channel->timer);
+#elif defined(OPENTENS_USE_STM32_ARDUINO)
+	channel->timer->pause();
 #endif
-	EXIT_CRITICAL_NORMAL(channel->timer_mux);
+	EXIT_CRITICAL_NORMAL(channel->timer_mutex);
 
 	// boost PWM 停止充电
+#if defined(OPENTENS_USE_STM32_CHIBIOS)
+	osalSysLock();
+#endif
 	updatePinBoost(channel, false);
+	updatePinBoost(channel->mirror, false);
+#if defined(OPENTENS_USE_STM32_CHIBIOS)
+	osalSysUnlock();
+#endif
 
 	// 关 ESP32 硬件定时器
-#if defined(OPENTENS_USE_ESP32_ARDUINO)
-	timerStop(channel->timer);
-#elif defined(OPENTENS_USE_ESP32_IDF)
+#if defined(OPENTENS_USE_ESP32_IDF)
 	gptimer_stop(channel->timer);
+#elif defined(OPENTENS_USE_ESP32_ARDUINO)
+	timerStop(channel->timer);
 #endif
 
 	// H桥释放残余
@@ -847,73 +1078,156 @@ void handleStop(Channel_t *channel) {
 	for (int i = 0; i < 100; i++) {
 		if (i % 2 == 0) {
 			updatePinBridge(channel, true, false);
+			updatePinBridge(channel->mirror, true, false);
 		} else {
 			updatePinBridge(channel, false, true);
+			updatePinBridge(channel->mirror, false, true);
 		}
 		delayUs(2);
 	}
 	updatePinBridge(channel, false, false);
+	updatePinBridge(channel->mirror, false, false);
+	return true;
 }
 
 void handleIntensity(Channel_t *channel, bool up) {
-	if (!isChannelTimerReady(channel)) {
+	if (channel == nullptr) {
 		return;
 	}
-	ENTER_CRITICAL_NORMAL(channel->timer_mux);
+	const bool mirroring = channel == &channel_B && channel == channel_A.mirror;
+#if defined(OPENTENS_USE_ESP32_IDF) || defined(OPENTENS_USE_ESP32_ARDUINO)
+	if (mirroring) {
+		ENTER_CRITICAL_NORMAL(channel_A.timer_mutex);
+	}
+#endif
+	ENTER_CRITICAL_NORMAL(channel->timer_mutex);
 	if (up && (channel->global_intensity < 100)) {
 		channel->global_intensity = channel->global_intensity + 1;
 	}
 	if (!up && (channel->global_intensity > 0)) {
 		channel->global_intensity = channel->global_intensity - 1;
 	}
-	const bool sleeping = (channel->pulse_phase == PHASE_SLEEP_START) || (channel->pulse_phase == PHASE_SLEEP_END);
-	updatePinBoost(channel, channel->running && !sleeping);
-	EXIT_CRITICAL_NORMAL(channel->timer_mux);
-}
-
-
-#if defined(OPENTENS_USE_ESP32_ARDUINO) || defined(OPENTENS_USE_ESP32_IDF)
-void setupESP32(void);
-#elif defined(OPENTENS_USE_STM32_ARDUINO)
-void setupSTM32(void);
-void loopSTM32(void);
+	if (mirroring) {
+		const bool sleeping = (channel_A.pulse_phase == PHASE_SLEEP_START) ||
+			(channel_A.pulse_phase == PHASE_SLEEP_END) ||
+			(channel_A.random && (channel_A.waveform_round >= RANDOM_PLAY_ROUNDS) && (channel_A.pulse_phase == PHASE_REST_CYCLE));
+		updatePinBoost(channel, channel_A.running && !sleeping);
+	} else {
+		const bool sleeping = (channel->pulse_phase == PHASE_SLEEP_START) ||
+			(channel->pulse_phase == PHASE_SLEEP_END) ||
+			(channel->random && (channel->waveform_round >= RANDOM_PLAY_ROUNDS) && (channel->pulse_phase == PHASE_REST_CYCLE));
+		updatePinBoost(channel, channel->running && !sleeping);
+	}
+	EXIT_CRITICAL_NORMAL(channel->timer_mutex);
+ #if defined(OPENTENS_USE_ESP32_IDF) || defined(OPENTENS_USE_ESP32_ARDUINO)
+	if (mirroring) {
+		EXIT_CRITICAL_NORMAL(channel_A.timer_mutex);
+	}
 #endif
+}
 
-
-// 系统初始化与主循环
-#if defined(OPENTENS_USE_ESP32_ARDUINO)
-void setup() {
-	setupGPIO(nullptr);
-	setupGPIO(&channelA);
-	setupGPIO(&channelB);
-	setupTimer(&channelA, &onTimerChA);
-	setupTimer(&channelB, &onTimerChB);
-	setupESP32();
-}
-#elif defined(OPENTENS_USE_ESP32_IDF)
-extern "C" void app_main(void) {
-	setupGPIO(nullptr);
-	setupGPIO(&channelA);
-	setupGPIO(&channelB);
-	setupTimer(&channelA, &onTimerChA);
-	setupTimer(&channelB, &onTimerChB);
-	setupESP32();
-}
-#elif defined(OPENTENS_USE_STM32_ARDUINO)
-void setup() {
-	setupGPIO(nullptr);
-	setupGPIO(&channelA);
-	setupTimer(&channelA, &onTimerChA);
-	setupSTM32();
-}
+bool handleMirror(bool enable) {
+#if defined(OPENTENS_USE_ESP32_IDF) || defined(OPENTENS_USE_ESP32_ARDUINO) || defined(OPENTENS_USE_STM32_ARDUINO)
+	if (channel_A.timer == nullptr) {
+		return false;
+	}
 #endif
-
-#if defined(OPENTENS_USE_ESP32_ARDUINO)
-void loop() {
-	// 主循环保持非阻塞
-}
-#elif defined(OPENTENS_USE_STM32_ARDUINO)
-void loop() {
-	loopSTM32();
-}
+	bool timer_ready = true;
+	bool channel_ready = true;
+	const bool running = channel_A.running;
+	if (running) {
+		handleStop(&channel_A);
+	}
+	handleStop(&channel_B);
+	if (!enable) {
+		channel_A.mirror = nullptr;
+	}
+#if defined(OPENTENS_USE_ESP32_IDF) || defined(OPENTENS_USE_ESP32_ARDUINO)
+	channel_B.raw_waveform = "";
+	if (enable) {
+		if (channel_B.timer != nullptr) {
+#if defined(OPENTENS_USE_ESP32_IDF)
+			ESP_ERROR_CHECK(gptimer_disable(channel_B.timer));
+			ESP_ERROR_CHECK(gptimer_del_timer(channel_B.timer));
+#elif defined(OPENTENS_USE_ESP32_ARDUINO)
+			timerEnd(channel_B.timer);
 #endif
+			channel_B.timer = nullptr;
+		}
+	} else {
+		if (channel_B.timer == nullptr) {
+			setupTimer(&channel_B, &onTimerChB);
+			timer_ready = channel_B.timer != nullptr;
+		}
+	}
+#endif
+	if (enable) {
+		channel_A.mirror = &channel_B;
+	}
+	if (running) {
+		channel_ready = handleResume(&channel_A);
+	}
+	return timer_ready && channel_ready;
+}
+
+
+bool handleRandomPlay(Channel_t *channel, bool enable) {
+	if (channel == nullptr || channel->running) {
+		return false;
+	}
+#if defined(OPENTENS_USE_ESP32_IDF) || defined(OPENTENS_USE_ESP32_ARDUINO)
+	channel->raw_waveform = "";
+#else
+	if (channel == &channel_B) {
+		return false;
+	}
+#endif
+	ENTER_CRITICAL_NORMAL(channel->timer_mutex);
+	channel->random = enable;
+	EXIT_CRITICAL_NORMAL(channel->timer_mutex);
+	return true;
+}
+
+void randomPlayLoop(Channel_t *channel) {
+	if (channel == nullptr) {
+		return;
+	}
+#if defined(OPENTENS_USE_ESP32_IDF) || defined(OPENTENS_USE_ESP32_ARDUINO)
+	xSemaphoreTake(waveform_mutex, portMAX_DELAY);
+	if (channel->timer == nullptr || (channel == &channel_B && channel == channel_A.mirror)) {
+		xSemaphoreGive(waveform_mutex);
+		return;
+	}
+#else
+	if (channel == &channel_B) {
+		return;
+	}
+#endif
+	ENTER_CRITICAL_NORMAL(channel->timer_mutex);
+	const bool next = channel->running &&
+		channel->random &&
+		(channel->waveform_round >= RANDOM_PLAY_ROUNDS) &&
+		(channel->pulse_phase == PHASE_REST_CYCLE);
+	EXIT_CRITICAL_NORMAL(channel->timer_mutex);
+	if (next) {
+		const Waveform_t *waveform = randomizeWaveform();
+		if ((waveform != nullptr) && (waveform->section_count > 0)) {
+			ENTER_CRITICAL_NORMAL(channel->timer_mutex);
+			const bool next2 = channel->running &&
+				channel->random &&
+				(channel->waveform_round >= RANDOM_PLAY_ROUNDS) &&
+				(channel->pulse_phase == PHASE_REST_CYCLE);
+			if (next2) {
+				updateChannelWaveform(channel, waveform);
+				updatePulsePeriod(channel);
+				updatePinBoost(channel, true);
+				updatePinBoost(channel->mirror, true);
+				updateTimerPeriod(channel, INTER_GAP_WIDTH_US);
+			}
+			EXIT_CRITICAL_NORMAL(channel->timer_mutex);
+		}
+	}
+#if defined(OPENTENS_USE_ESP32_IDF) || defined(OPENTENS_USE_ESP32_ARDUINO)
+	xSemaphoreGive(waveform_mutex);
+#endif
+}

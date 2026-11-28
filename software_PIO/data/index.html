@@ -12,7 +12,7 @@
 		.row-flex { display: flex; gap: 12px; margin-bottom: 12px; }
 		.card { background: white; padding: 12px; border-radius: 8px; box-shadow: 0 1px 4px rgba(0,0,0,0.08); flex: 1; }
 		.card-col { text-align: left; background: white; margin-bottom: 12px; padding: 12px; border-radius: 8px; box-shadow: 0 1px 4px rgba(0,0,0,0.08); }
-		.intensity-val { font-size: 2em; font-weight: bold; color: #007bff; display: block; margin-bottom: 6px; }
+		.intensity-val { font-size: 2em; font-weight: bold; color: #007bff; min-width: 3ch; }
 		button, select { min-width: 48px; font-size: 0.95em; padding: 8px 14px; margin: 3px; cursor: pointer; border-radius: 5px; border: 1px solid #ccc; background: #fff; }
 		select { padding: 7px 10px; max-width: 180px; }
 		button:disabled, select:disabled { cursor: not-allowed; opacity: 0.4; }
@@ -22,15 +22,17 @@
 		textarea { width: 97%; height: 75px; font-family: monospace; font-size: 0.88em; border: 1px solid #ccc; border-radius: 4px; padding: 6px; resize: vertical; }
 		h3 { margin-top: 0; margin-bottom: 8px; font-size: 1.1em; }
 		.control-group { margin-bottom: 6px; }
+		.intensity-control { display: flex; justify-content: center; align-items: center; }
 	</style>
 </head>
 <body>
 	<div class="container">
-		<h2 style="margin-bottom: 15px;">ESP32⚡openTENS</h2>
 		<div class="row-flex">
 			<div class="card">
 				<h3>通道A</h3>
-				<span id="intensityVal_A" class="intensity-val">0</span>
+				<div class="intensity-control">
+					<span id="intensityVal_A" class="intensity-val">0</span>
+				</div>
 				<div class="control-group">
 					<button id="minusBtn_A" onclick="handleControl('A', 'minus')">-</button>
 					<button id="plusBtn_A" onclick="handleControl('A', 'plus')">+</button>
@@ -39,10 +41,15 @@
 					<button id="startBtn_A" onclick="handleControl('A', 'start')">▶</button>
 					<button id="stopBtn_A" onclick="handleControl('A', 'stop')" disabled>■</button>
 				</div>
+				<div class="control-group">
+					<button id="randomBtn_A" onclick="handleMode('A', 'random')" aria-pressed="false">⇄</button>
+				</div>
 			</div>
 			<div class="card">
 				<h3>通道B</h3>
-				<span id="intensityVal_B" class="intensity-val">0</span>
+				<div class="intensity-control">
+					<span id="intensityVal_B" class="intensity-val">0</span>
+				</div>
 				<div class="control-group">
 					<button id="minusBtn_B" onclick="handleControl('B', 'minus')">-</button>
 					<button id="plusBtn_B" onclick="handleControl('B', 'plus')">+</button>
@@ -50,7 +57,10 @@
 				<div class="control-group">
 					<button id="startBtn_B" onclick="handleControl('B', 'start')">▶</button>
 					<button id="stopBtn_B" onclick="handleControl('B', 'stop')" disabled>■</button>
-					<button id="mirrorBtn_B" onclick="handleMirror('B')" aria-pressed="false">🔗</button>
+				</div>
+				<div class="control-group">
+					<button id="randomBtn_B" onclick="handleMode('B', 'random')" aria-pressed="false">⇄</button>
+					<button id="mirrorBtn_B" onclick="handleMode('B', 'mirror')" aria-pressed="false">🔗</button>
 				</div>
 			</div>
 		</div>
@@ -238,44 +248,30 @@
 		</script>
 
 	<script>
-		function renderControl(chKey, running, mirror) {
-			document.getElementById(`minusBtn_${chKey}`).disabled = mirror;
-			document.getElementById(`plusBtn_${chKey}`).disabled = mirror;
-			if (mirror) {
-				document.getElementById(`startBtn_${chKey}`).disabled = true;
-				document.getElementById(`stopBtn_${chKey}`).disabled = true;
-				document.getElementById(`importBtn_${chKey}`).disabled = true;
-				document.getElementById(`pulseSel_${chKey}`).disabled = true;
-				document.getElementById(`pulseText_${chKey}`).readOnly = true;
-			} else {
-				document.getElementById(`startBtn_${chKey}`).disabled = running;
-				document.getElementById(`stopBtn_${chKey}`).disabled = !running;
-				document.getElementById(`importBtn_${chKey}`).disabled = running;
-				document.getElementById(`pulseSel_${chKey}`).disabled = running;
-				document.getElementById(`pulseText_${chKey}`).readOnly = running;
-			}
-			if (chKey == 'B') {
-				const mirrorBtn = document.getElementById(`mirrorBtn_${chKey}`);
-				if (mirrorBtn) {
-					mirrorBtn.setAttribute("aria-pressed", mirror ? "true" : "false");
-					if (mirror) {
-						mirrorBtn.style.backgroundColor = "#d32f2f";
-						mirrorBtn.style.fontWeight = "bold";
-						mirrorBtn.style.boxShadow = "inset 0 3px 8px rgba(0,0,0,.25)";
-						mirrorBtn.style.transform = "translateY(1px)";
-					} else {
-						mirrorBtn.style.backgroundColor = "#fff";
-						mirrorBtn.style.fontWeight = "normal";
-						mirrorBtn.style.boxShadow = "none";
-						mirrorBtn.style.transform = "none";
-					}
-				}
+		function renderControl(chKey, intensity, running, random, mirror) {
+			document.getElementById(`intensityVal_${chKey}`).textContent = intensity;
+			document.getElementById(`intensityVal_${chKey}`).style.color = running ? '#d32f2f' : '#007bff';
+			document.getElementById(`minusBtn_${chKey}`).disabled = intensity <= 0;
+			document.getElementById(`plusBtn_${chKey}`).disabled = intensity >= 100;
+			document.getElementById(`startBtn_${chKey}`).disabled = mirror || running;
+			document.getElementById(`stopBtn_${chKey}`).disabled = mirror ? true : !running;
+			document.getElementById(`importBtn_${chKey}`).disabled = mirror || random || running;
+			document.getElementById(`pulseSel_${chKey}`).disabled = mirror || random || running;
+			document.getElementById(`pulseText_${chKey}`).readOnly = mirror || random || running;
+			for (const [mode, enabled] of [['random', random], ['mirror', mirror]]) {
+				const modeBtn = document.getElementById(`${mode}Btn_${chKey}`);
+				if (!modeBtn) continue;
+				modeBtn.setAttribute('aria-pressed', enabled ? 'true' : 'false');
+				modeBtn.style.backgroundColor = enabled ? '#d32f2f' : '#fff';
+				modeBtn.style.fontWeight = enabled ? 'bold' : 'normal';
+				modeBtn.style.boxShadow = enabled ? 'inset 0 3px 8px rgba(0,0,0,.25)' : 'none';
+				modeBtn.style.transform = enabled ? 'translateY(1px)' : 'none';
+				if (mode === 'random') modeBtn.disabled = mirror || running;
 			}
 		}
 
 		function renderWaveform(chKey, data) {
 			const box = document.getElementById(`svgBox_${chKey}`);
-			if (!box) return;
 			if (!data || !data.startsWith('Dungeonlab+pulse:')) {
 				box.innerHTML = '';
 				return;
@@ -288,43 +284,42 @@
 			}
 		}
 
-		function refreshStatus() {
-			fetch("/status")
-				.then(res => res.json())
+		function refreshStatus(chKeys = []) {
+			fetch('/status')
+				.then(response => response.json())
 				.then(data => {
-					if (data.channelA) {
-						document.getElementById('intensityVal_A').innerText = data.channelA.intensity;
-						renderControl('A', data.channelA.running, false);
-						const currentAWave = document.getElementById('pulseText_A').value;
-						const newAWave = data.channelA.waveform || "";
-						if (currentAWave !== newAWave) {
-							document.getElementById('pulseText_A').value = newAWave;
-							if (newAWave) renderWaveform('A', newAWave);
+					for (const chKey of ['A', 'B']) {
+						const channel = data[`channel_${chKey}`];
+						if (!channel) continue;
+						const random = channel.random === true;
+						const mirror = chKey === 'B' && data.channel_A.mirror === true;
+						renderControl(chKey, channel.intensity, channel.running, random, mirror);
+						const refreshWaveform = chKeys.includes(chKey);
+						const select = document.getElementById(`pulseSel_${chKey}`);
+						if (select && refreshWaveform && (random || mirror)) {
+							select.options[0].textContent = '';
+							select.selectedIndex = 0;
 						}
-					}
-					if (data.channelB) {
-						const mirror = data.channelA.mirror === true;
-						document.getElementById('intensityVal_B').innerText = mirror ? data.channelA.intensity : data.channelB.intensity;
-						renderControl('B', data.channelB.running, mirror);
-						const currentBWave = document.getElementById('pulseText_B').value;
-						const newBWave = data.channelB.waveform || "";
-						if (currentBWave !== newBWave) {
-							document.getElementById('pulseText_B').value = newBWave;
-							if (newBWave) renderWaveform('B', newBWave);
+						const text = document.getElementById(`pulseText_${chKey}`);
+						const content = (random || mirror) ? '' : (channel.waveform || '');
+						if (refreshWaveform && text.value !== content) {
+							text.value = content;
+							renderWaveform(chKey, content);
 						}
 					}
 				})
-				.catch(err => alert("获取设备状态失败: " + err.message));
+				.catch(err => alert('获取设备状态失败: ' + err.message));
 		}
 
 		function handleControl(chKey, action) {
 			const url = `/control?channel=${chKey}&action=${action}`;
 			const options = {
-				method: "POST"
+				method: 'POST'
 			};
-			if (action === 'start') {
+			const random = document.getElementById(`randomBtn_${chKey}`).getAttribute('aria-pressed') === 'true';
+			if (action === 'start' && !random) {
 				options.headers = {
-					"Content-Type": "text/plain"
+					'Content-Type': 'text/plain'
 				};
 				const text = document.getElementById(`pulseText_${chKey}`).value;
 				if (!text) {
@@ -333,24 +328,25 @@
 				}
 				options.body = text;
 			}
-			fetch(url, options).then(res => {
-				if (res.ok) {
-					refreshStatus();
+			fetch(url, options).then(response => {
+				if (response.ok) {
+					refreshStatus([]);
 				} else {
 					alert(`通道${chKey}: ${action} 控制失败!`);
 				}
 			});
 		}
 
-		function handleMirror(chKey) {
-			const btn = document.getElementById(`mirrorBtn_${chKey}`);
-			const mirror = btn ? btn.getAttribute("aria-pressed") === "true" : false;
-			const url = `/control?channel=${chKey}&action=mirror&enable=${mirror ? '0' : '1'}`;
-			fetch(url, { method: "POST" }).then(res => {
-				if (res.ok) {
-					refreshStatus();
+		function handleMode(chKey, mode) {
+			const modeBtn = document.getElementById(`${mode}Btn_${chKey}`);
+			const enabled = modeBtn ? modeBtn.getAttribute('aria-pressed') === 'true' : false;
+			const url = `/control?channel=${chKey}&action=${mode}&enable=${enabled ? '0' : '1'}`;
+			fetch(url, { method: 'POST' }).then(response => {
+				if (response.ok) {
+					refreshStatus([chKey]);
 				} else {
-					alert(`通道${chKey}: 同步模式切换失败!`);
+					const modeName = mode === 'random' ? '随机' : '同步';
+					alert(`通道${chKey}: ${modeName}模式切换失败!`);
 				}
 			});
 		}
@@ -362,14 +358,13 @@
 			reader.onload = function(e) {
 				const content = e.target.result;
 				if (content) {
-					const sel = document.getElementById(`pulseSel_${chKey}`);
-					if (sel) {
-						sel.options[0].textContent = `${file.name} (${file.size})`;
-						sel.selectedIndex = 0;
+					const select = document.getElementById(`pulseSel_${chKey}`);
+					if (select) {
+						select.options[0].textContent = `${file.name} (${file.size})`;
+						select.selectedIndex = 0;
 					}
-					const trimmed = content.trim();
-					document.getElementById(`pulseText_${chKey}`).value = trimmed;
-					renderWaveform(chKey, trimmed);
+					document.getElementById(`pulseText_${chKey}`).value = content;
+					renderWaveform(chKey, content);
 				}
 				input.value = '';
 			};
@@ -378,16 +373,15 @@
 
 		function handlePulseSelect(chKey, selectEl) {
 			if (selectEl.selectedIndex === 0) return;
-			selectEl.options[0].textContent = "";
+			selectEl.options[0].textContent = '';
 			fetch(`/pulse?name=${encodeURIComponent(selectEl.value)}`)
-				.then(res => {
-					if (!res.ok) throw new Error("File not found");
-					return res.text();
+				.then(response => {
+					if (!response.ok) throw new Error('File not found');
+					return response.text();
 				})
 				.then(content => {
-					const trimmed = content.trim();
-					document.getElementById(`pulseText_${chKey}`).value = trimmed;
-					renderWaveform(chKey, trimmed);
+					document.getElementById(`pulseText_${chKey}`).value = content;
+					renderWaveform(chKey, content);
 				})
 				.catch(err => {
 					alert(`通道${chKey}: 加载文件 ${selectEl.value} 失败!`);
@@ -396,22 +390,22 @@
 		}
 
 		window.onload = function() {
-			fetch("/list")
-				.then(res => res.json())
+			fetch('/list')
+				.then(response => response.json())
 				.then(files => {
 					['A', 'B'].forEach(chKey => {
-						const sel = document.getElementById(`pulseSel_${chKey}`);
-						if (!sel) return;
-						files.forEach(fileObj => {
-							const opt = document.createElement("option");
-							opt.value = fileObj.name;
-							opt.textContent = `${fileObj.name} (${fileObj.size})`;
-							sel.appendChild(opt);
+						const select = document.getElementById(`pulseSel_${chKey}`);
+						if (!select) return;
+						files.forEach(file => {
+							const option = document.createElement('option');
+							option.value = file.name;
+							option.textContent = `${file.name} (${file.size})`;
+							select.appendChild(option);
 						});
 					});
 				})
-				.catch(err => alert("读取文件列表失败: " + err.message));
-			refreshStatus();
+				.catch(err => alert('读取文件列表失败: ' + err.message));
+			refreshStatus(['A', 'B']);
 		};
 	</script>
 </body>

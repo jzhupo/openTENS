@@ -2,20 +2,28 @@
 
 #include <cstdio>
 #include <cstring>
-#include <string>
+#include <utility>
 #include <dirent.h>
 #include <sys/stat.h>
 
-#include "esp_wifi.h"
-#include "esp_event.h"
-#include "nvs_flash.h"
-#include "esp_netif.h"
-
-#include "esp_littlefs.h"
-#include "esp_http_server.h"
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
+#include <esp_wifi.h>
+#include <esp_random.h>
+#include <esp_event.h>
+#include <nvs_flash.h>
+#include <esp_netif.h>
+#include <esp_littlefs.h>
+#include <esp_http_server.h>
 
 #include "channel.hpp"
 
+typedef struct {
+	std::string name;
+	size_t size;
+} pulseFile_t;
+
+static std::vector<pulseFile_t> pulse_files;
 
 static const char *FS_BASE_PATH = "/spiffs";
 
@@ -26,7 +34,6 @@ static httpd_handle_t server = nullptr;
 static EventGroupHandle_t s_wifi_event_group = nullptr;
 static constexpr EventBits_t WIFI_CONNECTED_BIT = BIT0;
 static bool s_sta_connecting = false;
-
 
 // 内部辅助：安全的十六进制字符转数值（避免 GCC 15 sscanf 格式警告）
 static inline int hexCharToInt(char c) {
@@ -129,7 +136,6 @@ static esp_err_t sendFileFromLittleFS(httpd_req_t *req, std::string name, const 
 	return httpd_resp_send_chunk(req, nullptr, 0);
 }
 
-
 // WiFi与IP事件回调
 static void wifi_event_handler(void* arg, esp_event_base_t event_base, int32_t event_id, void* event_data) {
 	static_cast<void>(arg);
@@ -151,21 +157,25 @@ static esp_err_t getHandlerOnIndex(httpd_req_t *req) {
 
 static esp_err_t getHandlerOnStatus(httpd_req_t *req) {
 	std::string json;
-	json.reserve(1024 + channelA.raw_waveform.length() + channelB.raw_waveform.length());
-	json = "{\"channelA\":{\"running\":";
-	json += channelA.running ? "true" : "false";
+	json.reserve(1024 + channel_A.raw_waveform.length() + channel_B.raw_waveform.length());
+	json = "{\"channel_A\":{\"running\":";
+	json += channel_A.running ? "true" : "false";
+	json += ",\"random\":";
+	json += channel_A.random ? "true" : "false";
 	json += ",\"intensity\":";
-	json += std::to_string(channelA.global_intensity);
+	json += std::to_string(channel_A.global_intensity);
 	json += ",\"waveform\":\"";
-	json += channelA.raw_waveform;
+	json += channel_A.raw_waveform;
 	json += "\",\"mirror\":";
-	json += (channelA.mirror != nullptr) ? "true" : "false";
-	json += "},\"channelB\":{\"running\":";
-	json += channelB.running ? "true" : "false";
+	json += (channel_A.mirror != nullptr) ? "true" : "false";
+	json += "},\"channel_B\":{\"running\":";
+	json += channel_B.running ? "true" : "false";
+	json += ",\"random\":";
+	json += channel_B.random ? "true" : "false";
 	json += ",\"intensity\":";
-	json += std::to_string(channelB.global_intensity);
+	json += std::to_string(channel_B.global_intensity);
 	json += ",\"waveform\":\"";
-	json += channelB.raw_waveform;
+	json += channel_B.raw_waveform;
 	json += "\"}}";
 
 	httpd_resp_set_type(req, "application/json");
@@ -209,7 +219,7 @@ static esp_err_t postHandlerOnControl(httpd_req_t *req) {
 	const std::string action(param_action);
 	if (action == "start") {
 		const size_t waveform_length = req->content_len;
-		if (waveform_length == 0) {
+		if (!channel->random && waveform_length == 0) {
 			httpd_resp_set_status(req, "400 Bad Request");
 			return httpd_resp_sendstr(req, "Missing waveform body");
 		}
@@ -217,10 +227,10 @@ static esp_err_t postHandlerOnControl(httpd_req_t *req) {
 			httpd_resp_set_status(req, "413 Payload Too Large");
 			return httpd_resp_sendstr(req, "Oversized waveform body");
 		}
-		std::string waveform_string(waveform_length, '\0');
+		std::string waveform_body(waveform_length, '\0');
 		size_t received = 0;
 		while (received < waveform_length) {
-			const int ret = httpd_req_recv(req, &waveform_string[received], waveform_length - received);
+			const int ret = httpd_req_recv(req, &waveform_body[received], waveform_length - received);
 			if (ret <= 0) {
 				if (ret == HTTPD_SOCK_ERR_TIMEOUT) {
 					httpd_resp_send_err(req, HTTPD_408_REQ_TIMEOUT, "Waveform body receive timeout");
@@ -231,30 +241,41 @@ static esp_err_t postHandlerOnControl(httpd_req_t *req) {
 			}
 			received += static_cast<size_t>(ret);
 		}
-		if (!handleStart(channel, waveform_string.c_str())) {
+		xSemaphoreTake(waveform_mutex, portMAX_DELAY);
+		const char *waveform_string = channel->random ? nullptr : waveform_body.c_str();
+		const bool success = handleStart(channel, waveform_string);
+		xSemaphoreGive(waveform_mutex);
+		if (!success) {
 			httpd_resp_set_status(req, "400 Bad Request");
 			return httpd_resp_sendstr(req, "Failed to start channel");
 		}
-		updatePinOutput(LED_PIN, false);
 	} else if (action == "stop") {
 		handleStop(channel);
-		if (!channelA.running && !channelB.running) {
-			updatePinOutput(LED_PIN, true);
-		}
 	} else if (action == "plus") {
 		handleIntensity(channel, true);
 	} else if (action == "minus") {
 		handleIntensity(channel, false);
-	} else if (action == "mirror") {
+	} else if (action == "random" || action == "mirror") {
 		char param_enable[8] = {0};
 		if (httpd_query_key_value(query_buf.c_str(), "enable", param_enable, sizeof(param_enable)) != ESP_OK) {
 			httpd_resp_set_status(req, "400 Bad Request");
 			return httpd_resp_sendstr(req, "Missing enable parameter");
 		}
-		const bool enable = (strcmp(param_enable, "1") == 0);
-		handleMirror(enable);
-		if (!channelA.running && !channelB.running) {
-			updatePinOutput(LED_PIN, true);
+		bool enable;
+		if (strcmp(param_enable, "1") == 0) {
+			enable = true;
+		} else if (strcmp(param_enable, "0") == 0) {
+			enable = false;
+		} else {
+			httpd_resp_set_status(req, "400 Bad Request");
+			return httpd_resp_sendstr(req, "Invalid enable parameter");
+		}
+		xSemaphoreTake(waveform_mutex, portMAX_DELAY);
+		const bool success = action == "random" ? handleRandomPlay(channel, enable) : handleMirror(enable);
+		xSemaphoreGive(waveform_mutex);
+		if (!success) {
+			httpd_resp_set_status(req, "400 Bad Request");
+			return httpd_resp_sendstr(req, action == "random" ? "Failed to control random playback" : "Failed to mirror channel");
 		}
 	} else {
 		httpd_resp_set_status(req, "400 Bad Request");
@@ -266,30 +287,14 @@ static esp_err_t postHandlerOnControl(httpd_req_t *req) {
 
 static esp_err_t getHandlerOnList(httpd_req_t *req) {
 	std::string json = "[";
-	DIR *dir = opendir(FS_BASE_PATH);
-	if (dir != nullptr) {
-		struct dirent *entry = nullptr;
-		bool first = true;
-		const std::string suffix = ".pulse";
-		while ((entry = readdir(dir)) != nullptr) {
-			if (entry->d_type == DT_DIR) {
-				continue;
-			}
-			std::string name(entry->d_name);
-			if (name.length() >= suffix.length() &&
-				name.compare(name.length() - suffix.length(), suffix.length(), suffix) == 0) {
-				std::string filename = std::string(FS_BASE_PATH) + "/" + name;
-				struct stat st = {};
-				if (stat(filename.c_str(), &st) == 0) {
-					if (!first) {
-						json += ",";
-					}
-					json += "{\"name\":\"" + name + "\",\"size\":" + std::to_string(st.st_size) + "}";
-					first = false;
-				}
-			}
+	bool first = true;
+	for (size_t i = 0; i < pulse_files.size(); ++i) {
+		const pulseFile_t &file = pulse_files[i];
+		if (!first) {
+			json += ",";
 		}
-		closedir(dir);
+		json += "{\"name\":\"" + file.name + "\",\"size\":" + std::to_string(file.size) + "}";
+		first = false;
 	}
 	json += "]";
 
@@ -324,7 +329,40 @@ static esp_err_t getHandlerOnPulse(httpd_req_t *req) {
 
 // ================= 主初始化与循环 =================
 
-void setupESP32() {
+const Waveform_t *randomizeWaveform(void) {
+	if (pulse_files.empty()) {
+		return nullptr;
+	}
+	const pulseFile_t &file = pulse_files[esp_random() % pulse_files.size()];
+	FILE *input = fopen((std::string(FS_BASE_PATH) + "/" + file.name).c_str(), "r");
+	if (input == nullptr) {
+		return nullptr;
+	}
+	struct stat file_stat = {};
+	if (fstat(fileno(input), &file_stat) != 0 || file_stat.st_size < 0 ||
+		static_cast<size_t>(file_stat.st_size) > WAVEFORM_MAX_STRING_LENGTH) {
+		fclose(input);
+		return nullptr;
+	}
+	std::string content;
+	char chunk[512];
+	size_t read_bytes = 0;
+	while ((read_bytes = fread(chunk, 1, sizeof(chunk), input)) > 0) {
+		if (read_bytes > WAVEFORM_MAX_STRING_LENGTH - content.size()) {
+			fclose(input);
+			return nullptr;
+		}
+		content.append(chunk, read_bytes);
+	}
+	const bool read_failed = ferror(input) != 0;
+	fclose(input);
+	if (read_failed) {
+		return nullptr;
+	}
+	return parseWaveform(&waveform_X, content.c_str()) ? &waveform_X : nullptr;
+}
+
+void setupESP32(void) {
 	// 1. 初始化 NVS
 	esp_err_t ret = nvs_flash_init();
 	if (ret == ESP_ERR_NVS_NO_FREE_PAGES || ret == ESP_ERR_NVS_NEW_VERSION_FOUND) {
@@ -340,6 +378,23 @@ void setupESP32() {
 	conf.format_if_mount_failed = true;
 	conf.dont_mount             = false;
 	ESP_ERROR_CHECK(esp_vfs_littlefs_register(&conf));
+	std::vector<pulseFile_t> files;
+	DIR *dir = opendir(FS_BASE_PATH);
+	if (dir != nullptr) {
+		while (struct dirent *entry = readdir(dir)) {
+			std::string name(entry->d_name);
+			if (entry->d_type == DT_DIR || name.size() < 6 ||
+				name.compare(name.size() - 6, 6, ".pulse") != 0) {
+				continue;
+			}
+			struct stat st = {};
+			if (stat((std::string(FS_BASE_PATH) + "/" + name).c_str(), &st) == 0 && S_ISREG(st.st_mode)) {
+				files.push_back({name, static_cast<size_t>(st.st_size)});
+			}
+		}
+		closedir(dir);
+	}
+	pulse_files = std::move(files);
 
 	// 4. 读取 WiFi 凭据
 	const std::string sta_ssid     = readFirstLineTrimmed("/spiffs/wifi_ssid.txt");
@@ -455,6 +510,23 @@ void setupESP32() {
 		ESP_ERROR_CHECK(httpd_register_uri_handler(server, &uri_control));
 		ESP_ERROR_CHECK(httpd_register_uri_handler(server, &uri_list));
 		ESP_ERROR_CHECK(httpd_register_uri_handler(server, &uri_pulse));
+	}
+}
+
+extern "C" void app_main(void) {
+	waveform_mutex = xSemaphoreCreateMutex();
+	configASSERT(waveform_mutex != nullptr);
+	setupGPIO(nullptr);
+	setupGPIO(&channel_A);
+	setupGPIO(&channel_B);
+	setupTimer(&channel_A, &onTimerChA);
+	setupTimer(&channel_B, &onTimerChB);
+	setupESP32();
+	for (;;) {
+		randomPlayLoop(&channel_A);
+		randomPlayLoop(&channel_B);
+		updatePinOutput(LED_PIN, !channel_A.running && !channel_B.running);
+		vTaskDelay(1);
 	}
 }
 

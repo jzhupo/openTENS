@@ -10,10 +10,11 @@
 #else
 #define DG_LAB_ERROR(...) ((void)0)
 #endif
+
 #include "channel.hpp"
 
 // 协议映射查找表
-#if defined(OPENTENS_USE_ESP32_ARDUINO) || defined(OPENTENS_USE_ESP32_IDF)
+#if defined(OPENTENS_USE_ESP32_IDF) || defined(OPENTENS_USE_ESP32_ARDUINO)
 DRAM_ATTR
 #endif
 const uint16_t FREQ_SLIDER_VALUE_MAP[] = {
@@ -35,7 +36,7 @@ const uint16_t FREQ_SLIDER_VALUE_MAP[] = {
 };
 constexpr size_t FREQ_MAP_SIZE = sizeof(FREQ_SLIDER_VALUE_MAP) / sizeof(uint16_t);
 
-#if defined(OPENTENS_USE_ESP32_ARDUINO) || defined(OPENTENS_USE_ESP32_IDF)
+#if defined(OPENTENS_USE_ESP32_IDF) || defined(OPENTENS_USE_ESP32_ARDUINO)
 DRAM_ATTR
 #endif
 const uint16_t SECTION_TIME_MAP[] = {
@@ -56,9 +57,25 @@ const uint16_t SECTION_TIME_MAP[] = {
 constexpr size_t TIME_MAP_SIZE = sizeof(SECTION_TIME_MAP) / sizeof(uint16_t);
 
 
-#if defined(OPENTENS_USE_ESP32_ARDUINO) || defined(OPENTENS_USE_ESP32_IDF) || defined(__TINYC__)
 bool parseWaveform(Waveform_t *target, const char *source) {
 	if (target == nullptr || source == nullptr) {
+		return false;
+	}
+	for (const char *p = source; *p != '\0'; ++p) {
+		const unsigned char c = (unsigned char)*p;
+		if ((c >= '0' && c <= '9') ||
+			(c >= 'A' && c <= 'Z') ||
+			(c >= 'a' && c <= 'z') ||
+			c == '+' ||
+			c == ',' ||
+			c == '-' ||
+			c == '.' ||
+			c == '/' ||
+			c == ':' ||
+			c == '=') {
+			continue;
+		}
+		DG_LAB_ERROR("Error: invalid waveform character (0x%02X)\n", (unsigned)c);
 		return false;
 	}
 
@@ -388,4 +405,3 @@ bool parseWaveform(Waveform_t *target, const char *source) {
 	}
 	return true;
 }
-#endif
