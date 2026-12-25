@@ -1,0 +1,40 @@
+{
+  "name": "arm-stm32",
+  "title": "ST STM32",
+  "description": "The STM32 family of 32-bit Flash MCUs based on the ARM Cortex-M processor is designed to offer new degrees of freedom to MCU users. It offers a 32-bit product range that combines very high performance, real-time capabilities, digital signal processing, and low-power, low-voltage operation, while maintaining full integration and ease of development.",
+  "homepage": "http://www.st.com/web/en/catalog/mmc/FM141/SC1169?sc=stm32",
+  "license": "Apache-2.0",
+  "keywords": [
+    "dev-platform",
+    "ARM",
+    "Cortex-M",
+    "STMicroelectronics",
+    "STM32"
+  ],
+  "engines": {
+    "platformio": "^5"
+  },
+  "version": "20.0.0",
+  "frameworks": {
+    "stm32cube": {
+      "script": "builder/frameworks/stm32cube.py",
+      "description": "STM32Cube embedded software libraries, including: The HAL hardware abstraction layer, enabling portability between different STM32 devices via standardized API calls; The Low-Layer (LL) APIs, a light-weight, optimized, expert oriented set of APIs designed for both performance and runtime efficiency",
+      "homepage": "https://www.st.com/en/ecosystems/stm32cube.html",
+      "title": "STM32Cube"
+    }
+  },
+  "packages": {
+    "framework-stm32cubef1": {
+      "type": "framework",
+      "optional": false,
+      "owner": "platformio",
+      "version": "~1.8.7"
+    },
+    "tool-stm32flash": {
+      "type": "uploader",
+      "optional": true,
+      "owner": "platformio",
+      "version": "~0.7.0"
+    }
+  }
+}

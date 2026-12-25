@@ -58,7 +58,7 @@ static std::string decodeURL(const char *str) {
 	const size_t len = strlen(str);
 	ret.reserve(len);
 
-	for (size_t i = 0; i < len; ++i) {
+	for (size_t i = 0U; i < len; ++i) {
 		if (str[i] == '%' && (i + 2) < len) {
 			int high = hexCharToInt(str[i + 1]);
 			int low  = hexCharToInt(str[i + 2]);
@@ -66,7 +66,7 @@ static std::string decodeURL(const char *str) {
 				break;
 			} else if (high >= 0 && low >= 0) {
 				ret += static_cast<char>((high << 4) | low);
-				i += 2;
+				i += 2U;
 				continue;
 			}
 		} else if (str[i] == '+') {
@@ -124,7 +124,7 @@ static esp_err_t sendFileFromLittleFS(httpd_req_t *req, std::string name, const 
 		return ESP_FAIL;
 	}
 	char chunk[512]; // 配合 Picolibc 保持较小的栈占用
-	size_t read_bytes = 0;
+	size_t read_bytes = 0U;
 	while ((read_bytes = fread(chunk, 1, sizeof(chunk), f)) > 0) {
 		if (httpd_resp_send_chunk(req, chunk, static_cast<ssize_t>(read_bytes)) != ESP_OK) {
 			fclose(f);
@@ -186,8 +186,8 @@ static esp_err_t postHandlerOnControl(httpd_req_t *req) {
 	// 提前统一设置默认响应类型为文本
 	httpd_resp_set_type(req, "text/plain");
 
-	const size_t buf_len = httpd_req_get_url_query_len(req) + 1;
-	if (buf_len <= 1) {
+	const size_t buf_len = httpd_req_get_url_query_len(req) + 1U;
+	if (buf_len <= 1U) {
 		httpd_resp_set_status(req, "400 Bad Request");
 		return httpd_resp_sendstr(req, "Missing channel parameter");
 	}
@@ -219,7 +219,7 @@ static esp_err_t postHandlerOnControl(httpd_req_t *req) {
 	const std::string action(param_action);
 	if (action == "start") {
 		const size_t waveform_length = req->content_len;
-		if (!channel->random && waveform_length == 0) {
+		if (!channel->random && (waveform_length == 0U)) {
 			httpd_resp_set_status(req, "400 Bad Request");
 			return httpd_resp_sendstr(req, "Missing waveform body");
 		}
@@ -228,7 +228,7 @@ static esp_err_t postHandlerOnControl(httpd_req_t *req) {
 			return httpd_resp_sendstr(req, "Oversized waveform body");
 		}
 		std::string waveform_body(waveform_length, '\0');
-		size_t received = 0;
+		size_t received = 0U;
 		while (received < waveform_length) {
 			const int ret = httpd_req_recv(req, &waveform_body[received], waveform_length - received);
 			if (ret <= 0) {
@@ -288,7 +288,7 @@ static esp_err_t postHandlerOnControl(httpd_req_t *req) {
 static esp_err_t getHandlerOnList(httpd_req_t *req) {
 	std::string json = "[";
 	bool first = true;
-	for (size_t i = 0; i < pulse_files.size(); ++i) {
+	for (size_t i = 0U; i < pulse_files.size(); ++i) {
 		const pulseFile_t &file = pulse_files[i];
 		if (!first) {
 			json += ",";
@@ -304,8 +304,8 @@ static esp_err_t getHandlerOnList(httpd_req_t *req) {
 
 static esp_err_t getHandlerOnPulse(httpd_req_t *req) {
 	httpd_resp_set_type(req, "text/plain");
-	const size_t buf_len = httpd_req_get_url_query_len(req) + 1;
-	if (buf_len <= 1) {
+	const size_t buf_len = httpd_req_get_url_query_len(req) + 1U;
+	if (buf_len <= 1U) {
 		httpd_resp_set_status(req, "400 Bad Request");
 		return httpd_resp_sendstr(req, "Missing file parameter");
 	}
@@ -319,7 +319,7 @@ static esp_err_t getHandlerOnPulse(httpd_req_t *req) {
 	}
 
 	std::string name = decodeURL(param_name);
-	if ((name.size() <= 6) || (name.compare(name.size() - 6, 6, ".pulse") != 0)) {
+	if ((name.size() <= 6U) || (name.compare(name.size() - 6U, 6U, ".pulse") != 0)) {
 		httpd_resp_set_status(req, "400 Bad Request");
 		return httpd_resp_sendstr(req, "Invalid pulse name");
 	}
@@ -359,7 +359,7 @@ const Waveform_t *randomizeWaveform(void) {
 	if (read_failed) {
 		return nullptr;
 	}
-	return parseWaveform(&waveform_X, content.c_str()) ? &waveform_X : nullptr;
+	return parseWaveform(&waveform_x, content.c_str()) ? &waveform_x : nullptr;
 }
 
 void setupESP32(void) {
@@ -383,8 +383,8 @@ void setupESP32(void) {
 	if (dir != nullptr) {
 		while (struct dirent *entry = readdir(dir)) {
 			std::string name(entry->d_name);
-			if (entry->d_type == DT_DIR || name.size() < 6 ||
-				name.compare(name.size() - 6, 6, ".pulse") != 0) {
+			if (entry->d_type == DT_DIR || name.size() < 6U ||
+				name.compare(name.size() - 6U, 6U, ".pulse") != 0) {
 				continue;
 			}
 			struct stat st = {};
@@ -450,10 +450,10 @@ void setupESP32(void) {
 
 		wifi_config_t ap_config = {};
 		strcpy(reinterpret_cast<char*>(ap_config.ap.ssid), "openTENS");
-		ap_config.ap.ssid_len       = static_cast<uint8_t>(strlen("openTENS"));
+		ap_config.ap.ssid_len = static_cast<uint8_t>(strlen("openTENS"));
 		strcpy(reinterpret_cast<char*>(ap_config.ap.password), "openTENS");
 		ap_config.ap.max_connection = 4;
-		ap_config.ap.authmode       = WIFI_AUTH_WPA2_PSK;
+		ap_config.ap.authmode = WIFI_AUTH_WPA2_PSK;
 
 		ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_AP));
 		ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_AP, &ap_config));
@@ -472,7 +472,7 @@ void setupESP32(void) {
 	httpd_config_t config = HTTPD_DEFAULT_CONFIG();
 	config.recv_wait_timeout = 1;
 	config.max_uri_handlers = 8;
-	config.stack_size       = 8192;
+	config.stack_size = 8192;
 
 	if (httpd_start(&server, &config) == ESP_OK) {
 		const httpd_uri_t uri_index = {

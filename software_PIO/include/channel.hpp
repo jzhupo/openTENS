@@ -23,12 +23,17 @@
   #include <libopencm3/stm32/timer.h>
 #elif defined(OPENTENS_USE_STM32_CMSIS)
   #include <stm32f1xx.h>
-#elif defined(OPENTENS_USE_STM32_CHIBIOS)
-  #include <hal.h>
 #elif defined(OPENTENS_USE_STM32_ARDUINO)
   #include <Arduino.h>
   #include <HardwareTimer.h>
   #include <stm32f1xx_ll_gpio.h>
+#elif defined(OPENTENS_USE_STM32_CHIBIOS)
+  #include <hal.h>
+#elif defined(OPENTENS_USE_HC32_DDL)
+  #include <stdint.h>
+  #include <stddef.h>
+  #include <ddl.h>
+  #include <gpio.h>
 #elif defined(__TINYC__)
   #include <stddef.h>
   #include <stdint.h>
@@ -41,23 +46,26 @@
   #error "Unsupported framework"
 #endif
 
-#if defined(OPENTENS_USE_STM32_CUBE_LL) || defined(OPENTENS_USE_STM32_CMSIS) || defined(OPENTENS_USE_STM32_CHIBIOS)
-struct gpio_stm32_t {
-	GPIO_TypeDef *port;
-	uint32_t      mask;
-};
+
+typedef struct {
+#if defined(OPENTENS_USE_STM32_CUBE_LL)
+	GPIO_TypeDef  *port;
+	uint32_t       mask;
 #elif defined(OPENTENS_USE_STM32_LIBOPENCM3)
-struct gpio_stm32_t {
-	uint32_t port;
-	uint16_t mask;
-};
-#elif defined(OPENTENS_USE_STM32_ARDUINO)
-struct gpio_stm32_t {
-	GPIO_TypeDef *port;
-	uint32_t      mask;
-	uint8_t       pin;
-};
+	uint32_t       port;
+	uint16_t       mask;
+#elif defined(OPENTENS_USE_STM32_CMSIS)
+	GPIO_TypeDef  *port;
+	uint8_t        pos;
+#elif defined(OPENTENS_USE_STM32_CHIBIOS)
+	ioportid_t     port;
+	iopadid_t      pos;
+#elif defined(OPENTENS_USE_HC32_DDL)
+	en_gpio_port_t port;
+	en_gpio_pin_t  pos;
 #endif
+} GpioPortPin_t;
+
 
 #if defined(ARDUINO_LOLIN_C3_MINI)
   // ESP32-C3 (RISC-V架构)
@@ -66,8 +74,11 @@ struct gpio_stm32_t {
   // ESP32 (Xtensa架构)
   #include "cfg_esp32.hpp"
 #elif defined(ARDUINO_BLUEPILL_F103C6)
-  // STM32 (ARM架构)
+  // STM32F103C6T6 (ARM架构)
   #include "cfg_stm32.hpp"
+#elif defined(HC32L13xKxxx)
+  // HC32L136K8TA (ARM架构)
+  #include "cfg_hc32.hpp"
 #elif defined(__TINYC__)
   // Tiny C Compiler in Windows (x86_64架构)
 #else
@@ -79,11 +90,6 @@ struct gpio_stm32_t {
   #define EXIT_CRITICAL_LOCK(mux)    portEXIT_CRITICAL_ISR(&(mux))
   #define ENTER_CRITICAL_NORMAL(mux) portENTER_CRITICAL(&(mux))
   #define EXIT_CRITICAL_NORMAL(mux)  portEXIT_CRITICAL(&(mux))
-#elif defined(OPENTENS_USE_STM32_CUBE_LL) || defined(OPENTENS_USE_STM32_CMSIS) || defined(OPENTENS_USE_STM32_ARDUINO)
-  #define ENTER_CRITICAL_LOCK(mux)   __disable_irq()
-  #define EXIT_CRITICAL_LOCK(mux)    __enable_irq()
-  #define ENTER_CRITICAL_NORMAL(mux) __disable_irq()
-  #define EXIT_CRITICAL_NORMAL(mux)  __enable_irq()
 #elif defined(OPENTENS_USE_STM32_LIBOPENCM3)
   #define ENTER_CRITICAL_LOCK(mux)   cm_disable_interrupts()
   #define EXIT_CRITICAL_LOCK(mux)    cm_enable_interrupts()
@@ -94,33 +100,35 @@ struct gpio_stm32_t {
   #define EXIT_CRITICAL_LOCK(mux) osalSysUnlockFromISR()
   #define ENTER_CRITICAL_NORMAL(mux) osalSysLock()
   #define EXIT_CRITICAL_NORMAL(mux) osalSysUnlock()
+#else
+  #define ENTER_CRITICAL_LOCK(mux)   __disable_irq()
+  #define EXIT_CRITICAL_LOCK(mux)    __enable_irq()
+  #define ENTER_CRITICAL_NORMAL(mux) __disable_irq()
+  #define EXIT_CRITICAL_NORMAL(mux)  __enable_irq()
 #endif
 #if defined(OPENTENS_USE_ESP32_IDF) || defined(OPENTENS_USE_ESP32_ARDUINO)
 #else
   #define IRAM_ATTR
 #endif
 
-#define WAVEFORM_MAX_SECTION_COUNT 10
+#define WAVEFORM_MAX_SECTION_COUNT 10U
 // 加速揉搓.pulse
-#define WAVEFORM_MAX_PULSE_COUNT 700
-#define WAVEFORM_MAX_STRING_LENGTH 6144
+#define WAVEFORM_MAX_PULSE_COUNT   700U
+#define WAVEFORM_MAX_STRING_LENGTH 6144U
 
 #if !defined(__TINYC__)
 // PWM 载波频率 25kHz
-constexpr uint32_t BOOST_PWM_FREQ = 25000;
+constexpr uint32_t BOOST_PWM_FREQ = 25000U;
 // 8 位分辨率 (0~255)
   #if defined(OPENTENS_USE_ESP32_IDF)
 constexpr ledc_timer_bit_t BOOST_PWM_RESOLUTION = LEDC_TIMER_8_BIT;
   #else
-constexpr uint8_t          BOOST_PWM_RESOLUTION = 8;
+constexpr uint8_t          BOOST_PWM_RESOLUTION = 8U;
   #endif
 #endif
 
-#ifdef __cplusplus
-typedef enum : uint8_t {
-#else
-typedef enum {
-#endif
+typedef enum
+{
 	PHASE_POS_PULSE,   // 正向脉冲 (IN1=1, IN2=0)
 	PHASE_INTER_GAP,   // 相间去极化延迟 (IN1=0, IN2=0)
 	PHASE_NEG_PULSE,   // 反向脉冲 (IN1=0, IN2=1)
@@ -164,25 +172,25 @@ typedef struct Channel {
 #elif defined(OPENTENS_USE_ESP32_ARDUINO)
 	hw_timer_t      *timer;
 	portMUX_TYPE     timer_mutex;
+#elif defined(OPENTENS_USE_STM32_ARDUINO)
+	HardwareTimer   *timer;
 #elif defined(OPENTENS_USE_STM32_CHIBIOS)
 	GPTDriver       *timer;
 	GPTConfig        timer_config;
-#elif defined(OPENTENS_USE_STM32_ARDUINO)
-	HardwareTimer   *timer;
 #endif
 	const Waveform_t *waveform;
 	struct Channel   *mirror;
 
-	volatile uint32_t section_elapsed_ms; // 实时累加当前小节已经播放的绝对物理时长 (ms)
-	volatile uint16_t pulse_period_ms;    // 当前脉冲总周期 (ms)
-	volatile uint16_t pos_pulse_width_us; // 正向脉冲宽度 (us)
-	volatile uint16_t neg_pulse_width_us; // 反向脉冲宽度 (us)
-	volatile uint8_t global_intensity;    // 全局输出刺激强度 (0~100%)
-	volatile uint8_t section_index;       // 当前正在执行的小节索引
-	volatile uint8_t waveform_round;      // 完成次数，用来切换列表
-	volatile PulsePhase_t pulse_phase;    // 状态机枚举
-	volatile bool running;                // 通道输出使能开关
-	volatile bool random;                 // 随机切换列表开关
+	volatile uint32_t       section_elapsed_ms; // 实时累加当前小节已经播放的绝对物理时长 (ms)
+	volatile PulsePhase_t   pulse_phase;       // 状态机枚举 (4B, 需放 4B 组消除对齐 padding)
+	volatile uint16_t       pulse_period_ms;    // 当前脉冲总周期 (ms)
+	volatile uint16_t       pos_pulse_width_us; // 正向脉冲宽度 (us)
+	volatile uint16_t       neg_pulse_width_us; // 反向脉冲宽度 (us)
+	volatile uint8_t        global_intensity;   // 全局输出刺激强度 (0~100%)
+	volatile uint8_t        section_index;      // 当前正在执行的小节索引
+	volatile uint8_t        waveform_round;     // 完成次数，用来切换列表
+	volatile bool           running;            // 通道输出使能开关
+	volatile bool           random;             // 随机切换列表开关
 
 #if defined(OPENTENS_USE_ESP32_IDF)
 	gpio_num_t     pin_boost;  // boost PWM引脚
@@ -193,23 +201,25 @@ typedef struct Channel {
 #elif defined(OPENTENS_USE_STM32_CUBE_LL)
 	uint32_t       ledc_boost;
 #elif defined(OPENTENS_USE_STM32_LIBOPENCM3)
-	gpio_stm32_t    pin_boost;
+	GpioPortPin_t  pin_boost;
 	tim_oc_id      ledc_boost;
 #elif defined(OPENTENS_USE_STM32_CMSIS) || defined(OPENTENS_USE_STM32_CHIBIOS)
-	gpio_stm32_t    pin_boost;
+	GpioPortPin_t  pin_boost;
 	uint32_t       ledc_boost;
 #elif defined(OPENTENS_USE_STM32_ARDUINO)
 	uint8_t        pin_boost;
+#elif defined(OPENTENS_USE_HC32_DDL)
+	GpioPortPin_t  pin_boost;
 #endif
 #if defined(OPENTENS_USE_ESP32_IDF)
-	gpio_num_t  pin_in1; // H桥正向驱动引脚
-	gpio_num_t  pin_in2; // H桥反向驱动引脚
-#elif defined(OPENTENS_USE_ESP32_ARDUINO) || defined(__TINYC__)
-	uint8_t     pin_in1;
-	uint8_t     pin_in2;
-#else
-	gpio_stm32_t pin_in1;
-	gpio_stm32_t pin_in2;
+	gpio_num_t    pin_in1; // H桥正向驱动引脚
+	gpio_num_t    pin_in2; // H桥反向驱动引脚
+#elif defined(OPENTENS_USE_ESP32_ARDUINO) || defined(OPENTENS_USE_STM32_ARDUINO)
+	uint8_t       pin_in1;
+	uint8_t       pin_in2;
+#elif !defined(__TINYC__)
+	GpioPortPin_t pin_in1;
+	GpioPortPin_t pin_in2;
 #endif
 
 #if defined(OPENTENS_USE_ESP32_IDF)
@@ -220,10 +230,17 @@ typedef struct Channel {
 } Channel_t;
 
 
-#if defined(OPENTENS_USE_ESP32_IDF) || defined(OPENTENS_USE_ESP32_ARDUINO) || defined(__TINYC__)
-#else
-inline __attribute__((always_inline)) void updatePinOutput(const gpio_stm32_t pin, const bool high) {
-  #if defined(OPENTENS_USE_STM32_CUBE_LL) || defined(OPENTENS_USE_STM32_ARDUINO)
+#if defined(OPENTENS_USE_ESP32_IDF)
+inline __attribute__((always_inline)) void IRAM_ATTR updatePinOutput(const gpio_num_t pin, const bool high) {
+	gpio_set_level(pin, high ? 1 : 0);
+}
+#elif defined(OPENTENS_USE_ESP32_ARDUINO) || defined(OPENTENS_USE_STM32_ARDUINO)
+inline __attribute__((always_inline)) void IRAM_ATTR updatePinOutput(const uint8_t pin, const bool high) {
+	digitalWrite(pin, high ? HIGH : LOW);
+}
+#elif !defined(__TINYC__)
+inline __attribute__((always_inline)) void updatePinOutput(const GpioPortPin_t pin, const bool high) {
+  #if defined(OPENTENS_USE_STM32_CUBE_LL)
 	if (high) {
 		LL_GPIO_SetOutputPin(pin.port, pin.mask);
 	} else {
@@ -237,27 +254,23 @@ inline __attribute__((always_inline)) void updatePinOutput(const gpio_stm32_t pi
 	}
   #elif defined(OPENTENS_USE_STM32_CMSIS)
 	if (high) {
-		WRITE_REG(pin.port->BSRR, pin.mask);
+		WRITE_REG(pin.port->BSRR, (1U << pin.pos));
 	} else {
-		WRITE_REG(pin.port->BRR, pin.mask);
+		WRITE_REG(pin.port->BRR, (1U << pin.pos));
 	}
   #elif defined(OPENTENS_USE_STM32_CHIBIOS)
 	if (high) {
-		palSetPort(pin.port, pin.mask);
+		palSetPad(pin.port, pin.pos);
 	} else {
-		palClearPort(pin.port, pin.mask);
+		palClearPad(pin.port, pin.pos);
+	}
+  #elif defined(OPENTENS_USE_HC32_DDL)
+	if (high) {
+		Gpio_SetIO(pin.port, pin.pos);
+	} else {
+		Gpio_ClrIO(pin.port, pin.pos);
 	}
   #endif
-}
-#endif
-
-#if defined(OPENTENS_USE_ESP32_IDF)
-inline __attribute__((always_inline)) void IRAM_ATTR updatePinOutput(const gpio_num_t pin, const bool high) {
-	gpio_set_level(pin, high ? 1 : 0);
-}
-#elif defined(OPENTENS_USE_ESP32_ARDUINO) || defined(OPENTENS_USE_STM32_ARDUINO)
-inline __attribute__((always_inline)) void IRAM_ATTR updatePinOutput(const uint8_t pin, const bool high) {
-	digitalWrite(pin, high ? HIGH : LOW);
 }
 #endif
 
@@ -275,14 +288,11 @@ extern void onTimerChA(void);
 extern void setupTimer(Channel_t *channel, void (*userFunc)(void));
 extern void setupGPIO(Channel_t *channel);
 
-extern bool handleStart(Channel_t *channel,
 #if defined(OPENTENS_USE_ESP32_IDF) || defined(OPENTENS_USE_ESP32_ARDUINO)
-	const char
+extern bool handleStart(Channel_t *channel, const char *input_waveform);
 #else
-	const Waveform_t
+extern bool handleStart(Channel_t *channel, const Waveform_t *input_waveform);
 #endif
-	*input_waveform);
-
 extern bool handleStop(Channel_t *channel);
 extern bool handleResume(Channel_t *channel);
 extern void handleIntensity(Channel_t *channel, bool up);
@@ -293,7 +303,7 @@ extern void randomPlayLoop(Channel_t *channel);
 extern const Waveform_t *randomizeWaveform(void);
 
 #if defined(OPENTENS_USE_ESP32_IDF) || defined(OPENTENS_USE_ESP32_ARDUINO)
-extern Waveform_t waveform_X;
+extern Waveform_t waveform_x;
 extern SemaphoreHandle_t waveform_mutex;
 extern bool parseWaveform(Waveform_t *target, const char *source);
 extern Channel_t *getChannelByKey(const char *key_id);
@@ -301,5 +311,5 @@ extern Channel_t *getChannelByKey(const char *key_id);
 extern void setupSTM32(void);
 extern void loopSTM32(void);
 #elif defined(OPENTENS_USE_STM32_CMSIS)
-extern void stm32PinMode(GPIO_TypeDef *port, uint32_t pin_mask, uint8_t cnf, uint8_t mode);
+extern void CmsisGpioSetMode(GpioPortPin_t pin, uint8_t cnf, uint8_t mode);
 #endif

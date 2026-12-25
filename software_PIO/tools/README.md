@@ -149,9 +149,9 @@ first. And then set extra_scripts to this py in platformio.ini.
 
 To reduce Flash usage in STM32, pre-defined struct is defined and built.
 
-Need to download https://download.savannah.gnu.org/releases/tinycc/ and run with
+Need to download https://download.savannah.gnu.org/releases/tinycc/ and run in tools directory:
 ```
-TinyCC\tcc.exe -std=c11 -run stm32_waveform.c ..\data "" > ..\include\stm32_waveform.hpp
+..\..\..\Tools\TinyCC\tcc.exe -std=c11 -run stm32_waveform.c ..\data "" > ..\include\stm32_waveform.hpp
 ```
 
 Generated STM32 presets store UTF-8 filename stems in `WAVEFORM_NAMES` and

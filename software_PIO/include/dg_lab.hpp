@@ -81,7 +81,7 @@ bool parseWaveform(Waveform_t *target, const char *source) {
 
 	// 初始化
 	memset(target, 0, sizeof(Waveform_t));
-	target->speed_factor = 1; // 默认播放速度因子
+	target->speed_factor = 1U; // 默认播放速度因子
 
 	// 校验协议头
 	const char *prefix = "Dungeonlab+pulse:";
@@ -119,7 +119,7 @@ bool parseWaveform(Waveform_t *target, const char *source) {
 			DG_LAB_ERROR("Error: missing or invalid speed factor\n");
 			return false;
 		}
-		if (speed_factor != 1 && speed_factor != 2 && speed_factor != 4) {
+		if (speed_factor != 1U && speed_factor != 2U && speed_factor != 4U) {
 			DG_LAB_ERROR("Error: speed factor (%ld) must be 1 or 2 or 4\n", speed_factor);
 			return false;
 		}
@@ -315,8 +315,8 @@ bool parseWaveform(Waveform_t *target, const char *source) {
 				// 定点数运算直接向下取整换算微秒脉宽 (intensity * 1.5):
 				// intensity_x100 = 100 * intensity
 				// width_us = (intensity_x100 * 1.5) / 100 => (intensity_x100 * 3) / 200
-				uint32_t intensity_x100 = (uint32_t)int_part * 100UL + (uint32_t)frac_part;
-				new_pulse->width_us = (uint16_t)((intensity_x100 * 3UL) / 200UL);
+				uint32_t intensity_x100 = (uint32_t)int_part * 100U + (uint32_t)frac_part;
+				new_pulse->width_us = (uint16_t)((intensity_x100 * 3U) / 200U);
 				new_section.pulse_count++;
 			} else {
 				DG_LAB_ERROR("Error: pulses pool index (%u + %u) in section (%u) must < WAVEFORM_MAX_PULSE_COUNT (%d)\n",
@@ -338,7 +338,7 @@ bool parseWaveform(Waveform_t *target, const char *source) {
 		}
 
 		// 任何小节必须至少包含2个脉冲点
-		if (new_section.pulse_count < 2) {
+		if (new_section.pulse_count < 2U) {
 			DG_LAB_ERROR("Error: pulse count (%u) must >= 2\n", new_section.pulse_count);
 			return false;
 		}
@@ -355,10 +355,10 @@ bool parseWaveform(Waveform_t *target, const char *source) {
 
 			new_section.period_start_ms = FREQ_SLIDER_VALUE_MAP[frequency_a];
 			new_section.period_end_ms = FREQ_SLIDER_VALUE_MAP[frequency_b];
-			const uint32_t target_section_time_ms = (uint32_t)SECTION_TIME_MAP[pulse_section_time] * 100UL;
+			const uint32_t target_section_time_ms = (uint32_t)SECTION_TIME_MAP[pulse_section_time] * 100U;
 
 			new_section.unit_count = (uint16_t)(
-				(target_section_time_ms + new_section.unit_time_ms - 1UL) / new_section.unit_time_ms);
+				(target_section_time_ms + new_section.unit_time_ms - 1U) / new_section.unit_time_ms);
 			if (new_section.unit_count < 1) {
 				new_section.unit_count = 1;
 			}
@@ -386,7 +386,7 @@ bool parseWaveform(Waveform_t *target, const char *source) {
 		// 检查下一小节
 		if (*p != '\0') {
 			const char *sep = "+section+";
-			const size_t sep_len = 9;
+			const size_t sep_len = 9U;
 			if (strncmp(p, sep, sep_len) != 0) {
 				DG_LAB_ERROR("Error: missing \"+section+\" separator\n");
 				return false;
@@ -399,7 +399,7 @@ bool parseWaveform(Waveform_t *target, const char *source) {
 		}
 	}
 
-	if (target->section_count == 0) {
+	if (target->section_count == 0U) {
 		DG_LAB_ERROR("Error: enabled section count (%u) must > 0\n", target->section_count);
 		return false;
 	}

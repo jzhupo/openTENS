@@ -1,10 +1,11 @@
 .pio/
 .vscode/
-
 data/*.pulse
 data/*.txt
+dependencies.lock
+platforms/*/__pycache__/
+sdkconfig.openTENS_esp32*
 src/CMakeLists.txt
-tools/OpenOCD-elaphureLink
 tools/STM32CubeMX/Core
 tools/STM32CubeMX/Drivers
 tools/STM32CubeMX/STM32CubeIDE
@@ -12,5 +13,3 @@ tools/STM32CubeMX/.settings
 tools/STM32CubeMX/.*project
 tools/STM32CubeMX/*.ld
 tools/TinyCC
-dependencies.lock
-sdkconfig.esp32*

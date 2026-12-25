@@ -43,7 +43,7 @@ const Waveform_t *randomizeWaveform(void) {
 		content.append(reinterpret_cast<const char *>(chunk), static_cast<size_t>(read_bytes));
 	}
 	input.close();
-	return parseWaveform(&waveform_X, content.c_str()) ? &waveform_X : nullptr;
+	return parseWaveform(&waveform_x, content.c_str()) ? &waveform_x : nullptr;
 }
 
 void setupESP32(void) {
@@ -72,7 +72,7 @@ void setupESP32(void) {
 		if (ssid_file) {
 			String temp = ssid_file.readStringUntil('\n');
 			temp.trim();
-			if (temp.length() > 0) {
+			if (temp.length() > 0U) {
 				sta_ssid = temp;
 			}
 			ssid_file.close();
@@ -83,14 +83,14 @@ void setupESP32(void) {
 		if (password_file) {
 			String temp = password_file.readStringUntil('\n');
 			temp.trim();
-			if (temp.length() > 0) {
+			if (temp.length() > 0U) {
 				sta_password = temp;
 			}
 			password_file.close();
 		}
 	}
 	bool wifi_connected = false;
-	if (sta_ssid.length() > 0) {
+	if (sta_ssid.length() > 0U) {
 		WiFi.mode(WIFI_STA);
 		WiFi.begin(sta_ssid.c_str(), sta_password.c_str());
 		const uint32_t sta_start_ms = millis();
@@ -104,7 +104,7 @@ void setupESP32(void) {
 	}
 	// AP模式连接WiFi
 	if (!wifi_connected) {
-		if (sta_ssid.length() > 0) {
+		if (sta_ssid.length() > 0U) {
 			WiFi.disconnect();
 		}
 		WiFi.mode(WIFI_AP);
@@ -231,7 +231,7 @@ void setupESP32(void) {
 		[](AsyncWebServerRequest *request, uint8_t *data, size_t len, size_t index, size_t total) {
 			// body 数据块处理器：用于异步、分段接收超长 POST 数据
 			// 首次接收数据时，在 request 上附加一个空的 body 参数
-			if (index == 0) {
+			if (index == 0U) {
 				if (total > WAVEFORM_MAX_STRING_LENGTH) {
 					return;
 				}
@@ -240,7 +240,7 @@ void setupESP32(void) {
 					static_cast<char *>(request->_tempObject)[total] = '\0';
 				}
 			}
-			if ((request->_tempObject != nullptr) && (len > 0)) {
+			if ((request->_tempObject != nullptr) && (len > 0U)) {
 				memcpy(static_cast<char *>(request->_tempObject) + index, data, len);
 			}
 		}
@@ -249,7 +249,7 @@ void setupESP32(void) {
 	server.on("/list", HTTP_GET, [](AsyncWebServerRequest *request){
 		String json = "[";
 		bool first = true;
-		for (size_t i = 0; i < pulse_files.size(); ++i) {
+		for (size_t i = 0U; i < pulse_files.size(); ++i) {
 			const pulseFile_t &file = pulse_files[i];
 			if (!first) {
 				json += ",";
@@ -268,7 +268,7 @@ void setupESP32(void) {
 			return;
 		}
 		String path = pName->value();
-		if ((path.length() != strlen(path.c_str())) || (path.length() <= 6) || !path.endsWith(".pulse")) {
+		if ((path.length() != strlen(path.c_str())) || (path.length() <= 6U) || !path.endsWith(".pulse")) {
 			request->send(400, "text/plain", "Invalid pulse name");
 			return;
 		}

@@ -7,8 +7,8 @@ const Pulse_t waveform_00_pulses_pool[13U] = {
 const Section_t waveform_00_sections[2U] = {
 	{
 		.pulses          = &waveform_00_pulses_pool[0U],
-		.section_time_ms = 1100UL,
-		.unit_time_ms    = 1100UL,
+		.section_time_ms = 1100U,
+		.unit_time_ms    = 1100U,
 		.period_start_ms = 10U,
 		.period_end_ms   = 42U,
 		.unit_count      = 1U,
@@ -17,8 +17,8 @@ const Section_t waveform_00_sections[2U] = {
 	},
 	{
 		.pulses          = &waveform_00_pulses_pool[11U],
-		.section_time_ms = 1000UL,
-		.unit_time_ms    = 200UL,
+		.section_time_ms = 1000U,
+		.unit_time_ms    = 200U,
 		.period_start_ms = 10U,
 		.period_end_ms   = 30U,
 		.unit_count      = 5U,
@@ -44,8 +44,8 @@ const Pulse_t waveform_01_pulses_pool[29U] = {
 const Section_t waveform_01_sections[3U] = {
 	{
 		.pulses          = &waveform_01_pulses_pool[0U],
-		.section_time_ms = 2100UL,
-		.unit_time_ms    = 700UL,
+		.section_time_ms = 2100U,
+		.unit_time_ms    = 700U,
 		.period_start_ms = 37U,
 		.period_end_ms   = 17U,
 		.unit_count      = 3U,
@@ -54,8 +54,8 @@ const Section_t waveform_01_sections[3U] = {
 	},
 	{
 		.pulses          = &waveform_01_pulses_pool[7U],
-		.section_time_ms = 2700UL,
-		.unit_time_ms    = 900UL,
+		.section_time_ms = 2700U,
+		.unit_time_ms    = 900U,
 		.period_start_ms = 10U,
 		.period_end_ms   = 30U,
 		.unit_count      = 3U,
@@ -64,8 +64,8 @@ const Section_t waveform_01_sections[3U] = {
 	},
 	{
 		.pulses          = &waveform_01_pulses_pool[16U],
-		.section_time_ms = 1300UL,
-		.unit_time_ms    = 1300UL,
+		.section_time_ms = 1300U,
+		.unit_time_ms    = 1300U,
 		.period_start_ms = 10U,
 		.period_end_ms   = 30U,
 		.unit_count      = 1U,
@@ -91,8 +91,8 @@ const Pulse_t waveform_02_pulses_pool[19U] = {
 const Section_t waveform_02_sections[3U] = {
 	{
 		.pulses          = &waveform_02_pulses_pool[0U],
-		.section_time_ms = 2400UL,
-		.unit_time_ms    = 800UL,
+		.section_time_ms = 2400U,
+		.unit_time_ms    = 800U,
 		.period_start_ms = 20U,
 		.period_end_ms   = 44U,
 		.unit_count      = 3U,
@@ -101,8 +101,8 @@ const Section_t waveform_02_sections[3U] = {
 	},
 	{
 		.pulses          = &waveform_02_pulses_pool[8U],
-		.section_time_ms = 1400UL,
-		.unit_time_ms    = 200UL,
+		.section_time_ms = 1400U,
+		.unit_time_ms    = 200U,
 		.period_start_ms = 10U,
 		.period_end_ms   = 30U,
 		.unit_count      = 7U,
@@ -111,8 +111,8 @@ const Section_t waveform_02_sections[3U] = {
 	},
 	{
 		.pulses          = &waveform_02_pulses_pool[10U],
-		.section_time_ms = 2700UL,
-		.unit_time_ms    = 900UL,
+		.section_time_ms = 2700U,
+		.unit_time_ms    = 900U,
 		.period_start_ms = 10U,
 		.period_end_ms   = 10U,
 		.unit_count      = 3U,
@@ -138,8 +138,8 @@ const Pulse_t waveform_03_pulses_pool[15U] = {
 const Section_t waveform_03_sections[3U] = {
 	{
 		.pulses          = &waveform_03_pulses_pool[0U],
-		.section_time_ms = 2500UL,
-		.unit_time_ms    = 500UL,
+		.section_time_ms = 2500U,
+		.unit_time_ms    = 500U,
 		.period_start_ms = 10U,
 		.period_end_ms   = 30U,
 		.unit_count      = 5U,
@@ -148,8 +148,8 @@ const Section_t waveform_03_sections[3U] = {
 	},
 	{
 		.pulses          = &waveform_03_pulses_pool[5U],
-		.section_time_ms = 1600UL,
-		.unit_time_ms    = 800UL,
+		.section_time_ms = 1600U,
+		.unit_time_ms    = 800U,
 		.period_start_ms = 11U,
 		.period_end_ms   = 30U,
 		.unit_count      = 2U,
@@ -158,8 +158,8 @@ const Section_t waveform_03_sections[3U] = {
 	},
 	{
 		.pulses          = &waveform_03_pulses_pool[13U],
-		.section_time_ms = 1000UL,
-		.unit_time_ms    = 200UL,
+		.section_time_ms = 1000U,
+		.unit_time_ms    = 200U,
 		.period_start_ms = 10U,
 		.period_end_ms   = 30U,
 		.unit_count      = 5U,
@@ -185,8 +185,8 @@ const Pulse_t waveform_04_pulses_pool[42U] = {
 const Section_t waveform_04_sections[3U] = {
 	{
 		.pulses          = &waveform_04_pulses_pool[0U],
-		.section_time_ms = 2900UL,
-		.unit_time_ms    = 2900UL,
+		.section_time_ms = 2900U,
+		.unit_time_ms    = 2900U,
 		.period_start_ms = 14U,
 		.period_end_ms   = 26U,
 		.unit_count      = 1U,
@@ -195,8 +195,8 @@ const Section_t waveform_04_sections[3U] = {
 	},
 	{
 		.pulses          = &waveform_04_pulses_pool[29U],
-		.section_time_ms = 6400UL,
-		.unit_time_ms    = 800UL,
+		.section_time_ms = 6400U,
+		.unit_time_ms    = 800U,
 		.period_start_ms = 20U,
 		.period_end_ms   = 30U,
 		.unit_count      = 8U,
@@ -205,8 +205,8 @@ const Section_t waveform_04_sections[3U] = {
 	},
 	{
 		.pulses          = &waveform_04_pulses_pool[37U],
-		.section_time_ms = 3500UL,
-		.unit_time_ms    = 500UL,
+		.section_time_ms = 3500U,
+		.unit_time_ms    = 500U,
 		.period_start_ms = 25U,
 		.period_end_ms   = 30U,
 		.unit_count      = 7U,
@@ -231,8 +231,8 @@ const Pulse_t waveform_05_pulses_pool[12U] = {
 const Section_t waveform_05_sections[2U] = {
 	{
 		.pulses          = &waveform_05_pulses_pool[0U],
-		.section_time_ms = 4200UL,
-		.unit_time_ms    = 700UL,
+		.section_time_ms = 4200U,
+		.unit_time_ms    = 700U,
 		.period_start_ms = 10U,
 		.period_end_ms   = 36U,
 		.unit_count      = 6U,
@@ -241,8 +241,8 @@ const Section_t waveform_05_sections[2U] = {
 	},
 	{
 		.pulses          = &waveform_05_pulses_pool[7U],
-		.section_time_ms = 1000UL,
-		.unit_time_ms    = 500UL,
+		.section_time_ms = 1000U,
+		.unit_time_ms    = 500U,
 		.period_start_ms = 10U,
 		.period_end_ms   = 30U,
 		.unit_count      = 2U,
@@ -270,8 +270,8 @@ const Pulse_t waveform_06_pulses_pool[32U] = {
 const Section_t waveform_06_sections[5U] = {
 	{
 		.pulses          = &waveform_06_pulses_pool[0U],
-		.section_time_ms = 2000UL,
-		.unit_time_ms    = 2000UL,
+		.section_time_ms = 2000U,
+		.unit_time_ms    = 2000U,
 		.period_start_ms = 10U,
 		.period_end_ms   = 36U,
 		.unit_count      = 1U,
@@ -280,8 +280,8 @@ const Section_t waveform_06_sections[5U] = {
 	},
 	{
 		.pulses          = &waveform_06_pulses_pool[20U],
-		.section_time_ms = 2000UL,
-		.unit_time_ms    = 200UL,
+		.section_time_ms = 2000U,
+		.unit_time_ms    = 200U,
 		.period_start_ms = 47U,
 		.period_end_ms   = 10U,
 		.unit_count      = 10U,
@@ -290,8 +290,8 @@ const Section_t waveform_06_sections[5U] = {
 	},
 	{
 		.pulses          = &waveform_06_pulses_pool[22U],
-		.section_time_ms = 2400UL,
-		.unit_time_ms    = 400UL,
+		.section_time_ms = 2400U,
+		.unit_time_ms    = 400U,
 		.period_start_ms = 46U,
 		.period_end_ms   = 10U,
 		.unit_count      = 6U,
@@ -300,8 +300,8 @@ const Section_t waveform_06_sections[5U] = {
 	},
 	{
 		.pulses          = &waveform_06_pulses_pool[26U],
-		.section_time_ms = 2000UL,
-		.unit_time_ms    = 400UL,
+		.section_time_ms = 2000U,
+		.unit_time_ms    = 400U,
 		.period_start_ms = 10U,
 		.period_end_ms   = 30U,
 		.unit_count      = 5U,
@@ -310,8 +310,8 @@ const Section_t waveform_06_sections[5U] = {
 	},
 	{
 		.pulses          = &waveform_06_pulses_pool[30U],
-		.section_time_ms = 2000UL,
-		.unit_time_ms    = 200UL,
+		.section_time_ms = 2000U,
+		.unit_time_ms    = 200U,
 		.period_start_ms = 10U,
 		.period_end_ms   = 30U,
 		.unit_count      = 10U,
@@ -336,8 +336,8 @@ const Pulse_t waveform_07_pulses_pool[8U] = {
 const Section_t waveform_07_sections[2U] = {
 	{
 		.pulses          = &waveform_07_pulses_pool[0U],
-		.section_time_ms = 600UL,
-		.unit_time_ms    = 200UL,
+		.section_time_ms = 600U,
+		.unit_time_ms    = 200U,
 		.period_start_ms = 80U,
 		.period_end_ms   = 30U,
 		.unit_count      = 3U,
@@ -346,8 +346,8 @@ const Section_t waveform_07_sections[2U] = {
 	},
 	{
 		.pulses          = &waveform_07_pulses_pool[2U],
-		.section_time_ms = 1800UL,
-		.unit_time_ms    = 600UL,
+		.section_time_ms = 1800U,
+		.unit_time_ms    = 600U,
 		.period_start_ms = 10U,
 		.period_end_ms   = 10U,
 		.unit_count      = 3U,
@@ -371,8 +371,8 @@ const Pulse_t waveform_08_pulses_pool[106U] = {
 const Section_t waveform_08_sections[1U] = {
 	{
 		.pulses          = &waveform_08_pulses_pool[0U],
-		.section_time_ms = 10600UL,
-		.unit_time_ms    = 10600UL,
+		.section_time_ms = 10600U,
+		.unit_time_ms    = 10600U,
 		.period_start_ms = 20U,
 		.period_end_ms   = 33U,
 		.unit_count      = 1U,
@@ -398,8 +398,8 @@ const Pulse_t waveform_09_pulses_pool[20U] = {
 const Section_t waveform_09_sections[3U] = {
 	{
 		.pulses          = &waveform_09_pulses_pool[0U],
-		.section_time_ms = 1600UL,
-		.unit_time_ms    = 800UL,
+		.section_time_ms = 1600U,
+		.unit_time_ms    = 800U,
 		.period_start_ms = 10U,
 		.period_end_ms   = 44U,
 		.unit_count      = 2U,
@@ -408,8 +408,8 @@ const Section_t waveform_09_sections[3U] = {
 	},
 	{
 		.pulses          = &waveform_09_pulses_pool[8U],
-		.section_time_ms = 1000UL,
-		.unit_time_ms    = 500UL,
+		.section_time_ms = 1000U,
+		.unit_time_ms    = 500U,
 		.period_start_ms = 10U,
 		.period_end_ms   = 30U,
 		.unit_count      = 2U,
@@ -418,8 +418,8 @@ const Section_t waveform_09_sections[3U] = {
 	},
 	{
 		.pulses          = &waveform_09_pulses_pool[13U],
-		.section_time_ms = 1400UL,
-		.unit_time_ms    = 700UL,
+		.section_time_ms = 1400U,
+		.unit_time_ms    = 700U,
 		.period_start_ms = 39U,
 		.period_end_ms   = 30U,
 		.unit_count      = 2U,

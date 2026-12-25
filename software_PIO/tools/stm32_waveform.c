@@ -109,8 +109,8 @@ static void printStruct(const Waveform_t *target, const char *raw_str, const cha
 		const Section_t *sec = &target->sections[i];
 		printf("\t{\n");
 		printf("\t\t.pulses          = &waveform_%s_pulses_pool[%uU],\n", var_name, offset);
-		printf("\t\t.section_time_ms = %uUL,\n", (unsigned int)sec->section_time_ms);
-		printf("\t\t.unit_time_ms    = %uUL,\n", (unsigned int)sec->unit_time_ms);
+		printf("\t\t.section_time_ms = %uU,\n", (unsigned int)sec->section_time_ms);
+		printf("\t\t.unit_time_ms    = %uU,\n", (unsigned int)sec->unit_time_ms);
 		printf("\t\t.period_start_ms = %uU,\n", sec->period_start_ms);
 		printf("\t\t.period_end_ms   = %uU,\n", sec->period_end_ms);
 		printf("\t\t.unit_count      = %uU,\n", sec->unit_count);
